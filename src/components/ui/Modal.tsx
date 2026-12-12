@@ -1,5 +1,14 @@
-import { type ReactNode, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Loader2 } from 'lucide-react';
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/primitives/alert-dialog';
+import { Alert, AlertDescription } from '@/components/ui/primitives/alert';
+import { Button } from '@/components/ui/primitives/button';
+import {
+  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/primitives/dialog';
 
 interface ModalProps {
   open: boolean;
@@ -10,44 +19,34 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
+const modalSizes = {
+  sm: 'sm:max-w-sm',
+  md: 'sm:max-w-lg',
+  lg: 'sm:max-w-3xl',
+};
+
 export function Modal({ open, onClose, title, children, footer, size = 'md' }: ModalProps) {
-  useEffect(() => {
-    if (open) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => { document.body.style.overflow = ''; };
-  }, [open]);
-
-  if (!open) return null;
-
-  const sizeClass = size === 'sm' ? 'max-w-sm' : size === 'lg' ? 'max-w-3xl' : 'max-w-lg';
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in">
-      <div className="absolute inset-0 bg-navy-950/40 backdrop-blur-sm" onClick={onClose} />
-      <div className={`relative w-full ${sizeClass} bg-white rounded-2xl shadow-elevated animate-slide-up max-h-[90vh] flex flex-col`}>
-        <div className="flex items-center justify-between p-5 border-b border-navy-50 shrink-0">
-          <h3 className="text-lg font-semibold text-navy-950">{title}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-navy-400 hover:bg-navy-50 hover:text-navy-700 transition-colors">
-            <X size={20} />
-          </button>
-        </div>
-        <div className="p-5 overflow-y-auto flex-1">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-3 p-5 border-t border-navy-50 shrink-0">{footer}</div>}
-      </div>
-    </div>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
+      <DialogContent className={`max-h-[calc(100vh-3rem)] overflow-y-auto ${modalSizes[size]}`}>
+        <DialogHeader className="border-b border-border pb-6">
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <div className="py-2">{children}</div>
+        {footer && <DialogFooter className="border-t border-border pt-6">{footer}</DialogFooter>}
+      </DialogContent>
+    </Dialog>
   );
 }
 
 interface ConfirmDialogProps {
   open: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void> | null;
   title: string;
   message: string;
   confirmLabel?: string;
+  loadingLabel?: string;
   cancelLabel?: string;
   variant?: 'danger' | 'primary';
 }
@@ -59,28 +58,45 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel = 'Confirm',
+  loadingLabel = 'Working...',
   cancelLabel = 'Cancel',
   variant = 'danger',
 }: ConfirmDialogProps) {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (open) setError('');
+  }, [open]);
+  const handleConfirm = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setError('');
+    try {
+      await onConfirm();
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The action could not be completed.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={title}
-      size="sm"
-      footer={
-        <>
-          <button className="btn-secondary" onClick={onClose}>{cancelLabel}</button>
-          <button
-            className={variant === 'danger' ? 'btn-danger' : 'btn-primary'}
-            onClick={() => { onConfirm(); onClose(); }}
-          >
-            {confirmLabel}
-          </button>
-        </>
-      }
-    >
-      <p className="text-sm text-navy-600">{message}</p>
-    </Modal>
+    <AlertDialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen && !isSubmitting) onClose(); }}>
+      <AlertDialogContent className="sm:max-w-lg">
+        <AlertDialogHeader className="sm:place-items-start sm:text-left">
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{message}</AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
+        <AlertDialogFooter className="sm:flex-row sm:justify-end">
+          <AlertDialogCancel variant="outline" disabled={isSubmitting}>{cancelLabel}</AlertDialogCancel>
+          <Button variant={variant === 'danger' ? 'destructive' : 'default'} onClick={() => { void handleConfirm(); }} disabled={isSubmitting}>
+            {isSubmitting && <Loader2 className="animate-spin" aria-hidden="true" />}
+            {isSubmitting ? loadingLabel : confirmLabel}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

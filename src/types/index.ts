@@ -70,6 +70,16 @@ export interface Hospital {
   services: HospitalService[];
 }
 
+export interface ExternalFacility {
+  id: string;
+  name: string;
+  category: string;
+  latitude: number;
+  longitude: number;
+  address?: string;
+  source: 'openstreetmap';
+}
+
 export interface HospitalService {
   id: string;
   hospital_id: string;
@@ -87,6 +97,8 @@ export interface EmergencyCase {
   dispatcher_uid?: string;
   caller_name?: string;
   caller_phone?: string;
+  next_of_kin_name?: string;
+  next_of_kin_phone?: string;
   emergency_description: string;
   number_of_patients: number;
   additional_notes?: string;
@@ -103,6 +115,7 @@ export interface EmergencyCase {
   vitals?: PatientVitals;
   status: CaseStatus;
   assigned_hospital_id?: string;
+  external_destination?: ExternalFacility;
   route_distance_km?: number;
   estimated_arrival_minutes?: number;
   created_time: string;

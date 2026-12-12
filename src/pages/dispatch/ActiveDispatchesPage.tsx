@@ -80,7 +80,7 @@ export function ActiveDispatchesPage() {
                     </td>
                     <td className="px-4 py-3"><Badge variant={triage?.color === 'triage-red' ? 'triage-red' : triage?.color === 'triage-orange' ? 'triage-orange' : 'info'}>{triage?.label}</Badge></td>
                     <td className="px-4 py-3 text-sm text-navy-500 max-w-[120px] truncate">{c.location_address || `${c.patient_latitude.toFixed(2)}, ${c.patient_longitude.toFixed(2)}`}</td>
-                    <td className="px-4 py-3 text-sm text-navy-500">{hospital?.name || '—'}</td>
+                    <td className="px-4 py-3 text-sm text-navy-500">{hospital?.name || c.external_destination?.name || '—'}{c.external_destination && <span className="ml-1 text-xs text-amber-700">(External)</span>}</td>
                     <td className="px-4 py-3"><StatusBadge status={c.status} /></td>
                     <td className="px-4 py-3"><span className="text-sm font-medium text-navy-700 flex items-center gap-1"><Clock size={12} />{elapsed(c.created_time)}</span></td>
                     <td className="px-4 py-3 text-sm text-navy-400">{new Date(c.updated_time).toLocaleTimeString()}</td>

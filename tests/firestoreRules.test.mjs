@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { doc, getDoc, getDocs, collection, setDoc, writeBatch, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocs, collection, setDoc, writeBatch, serverTimestamp, updateDoc, deleteDoc } from 'firebase/firestore';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 
 let testEnv;
@@ -27,6 +27,7 @@ beforeEach(async () => {
       setDoc(doc(db, 'users/medic'), { full_name: 'Medic', role: 'paramedic', status: 'approved' }),
       setDoc(doc(db, 'users/otherMedic'), { full_name: 'Other Medic', role: 'paramedic', status: 'approved' }),
       setDoc(doc(db, 'users/partnerA'), { role: 'healthpartner', status: 'approved', hospital_id: 'hospitalA' }),
+      setDoc(doc(db, 'users/partnerB'), { role: 'healthpartner', status: 'approved', hospital_id: 'hospitalB' }),
       setDoc(doc(db, 'users/availablePartner'), { role: 'healthpartner', status: 'approved' }),
       setDoc(doc(db, 'users/pending'), { role: 'paramedic', status: 'pending' }),
       setDoc(doc(db, 'users/suspended'), { role: 'healthpartner', status: 'suspended', hospital_id: 'hospitalA' }),
@@ -37,7 +38,7 @@ beforeEach(async () => {
       setDoc(doc(db, 'partnerDirectory/hospitalB'), { name: 'Hospital B', location: 'City B', status: 'active' }),
       setDoc(doc(db, 'partnerDirectory/hospitalC'), { name: 'Hospital C', location: 'City C', status: 'active' }),
       setDoc(doc(db, 'users/pendingPartner'), { full_name: 'Pending Partner', email: 'pending-partner@example.com', role: 'healthpartner', status: 'pending', requested_hospital_id: 'hospitalC' }),
-      setDoc(doc(db, 'emergencyCases/caseA'), { assigned_hospital_id: 'hospitalA', dispatcher_uid: 'medic', status: 'new' }),
+      setDoc(doc(db, 'emergencyCases/caseA'), { assigned_hospital_id: 'hospitalA', dispatcher_uid: 'medic', next_of_kin_name: 'Nia Kamau', next_of_kin_phone: '+254712345678', status: 'new' }),
       setDoc(doc(db, 'emergencyCases/caseB'), { assigned_hospital_id: 'hospitalB', dispatcher_uid: 'otherMedic', status: 'new' }),
       setDoc(doc(db, 'activityLogs/logA'), { user: 'Admin', role: 'superadmin', action: 'Created record' }),
     ]);
@@ -60,8 +61,11 @@ test('approved Health Partner access is limited to its associated hospital and c
   const db = testEnv.authenticatedContext('partnerA').firestore();
   await assertSucceeds(getDoc(doc(db, 'hospitals/hospitalA')));
   await assertFails(getDoc(doc(db, 'hospitals/hospitalB')));
-  await assertSucceeds(getDoc(doc(db, 'emergencyCases/caseA')));
+  const assignedCase = await assertSucceeds(getDoc(doc(db, 'emergencyCases/caseA')));
+  assert.equal(assignedCase.data().next_of_kin_name, 'Nia Kamau');
+  assert.equal(assignedCase.data().next_of_kin_phone, '+254712345678');
   await assertFails(getDoc(doc(db, 'emergencyCases/caseB')));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext('partnerB').firestore(), 'emergencyCases/caseA')));
 });
 
 test('paramedics can read their own cases, and Super Admins can read platform records', async () => {
@@ -100,6 +104,35 @@ test('emergency creation requires an approved receiving team and permits only ad
   await assertFails(unavailable.commit());
 });
 
+test('external destinations stay separate from partner hospitals and next-of-kin data stays case-private', async () => {
+  const medic = testEnv.authenticatedContext('medic').firestore();
+  await assertSucceeds(setDoc(doc(medic, 'emergencyCases/externalCase'), {
+    dispatcher_uid: 'medic',
+    status: 'dispatched',
+    next_of_kin_name: 'Nia Kamau',
+    next_of_kin_phone: '+254712345678',
+    external_destination: {
+      id: 'node/123456',
+      name: 'Nearby clinic',
+      category: 'Clinic',
+      latitude: -1.2864,
+      longitude: 36.8172,
+      address: 'Nairobi',
+      source: 'openstreetmap',
+    },
+  }));
+  await assertSucceeds(getDoc(doc(medic, 'emergencyCases/externalCase')));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext('otherMedic').firestore(), 'emergencyCases/externalCase')));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext('partnerA').firestore(), 'emergencyCases/externalCase')));
+
+  await assertFails(setDoc(doc(medic, 'emergencyCases/invalidKin'), {
+    dispatcher_uid: 'medic',
+    assigned_hospital_id: 'hospitalA',
+    status: 'dispatched',
+    next_of_kin_phone: '0712345678',
+  }));
+});
+
 test('clients cannot mutate trusted profiles or authoritative audit logs', async () => {
   const admin = testEnv.authenticatedContext('admin').firestore();
   const medic = testEnv.authenticatedContext('medic').firestore();
@@ -107,6 +140,33 @@ test('clients cannot mutate trusted profiles or authoritative audit logs', async
   await assertFails(setDoc(doc(admin, 'activityLogs/fake'), { action: 'forged' }));
   await assertFails(getDoc(doc(medic, 'activityLogs/logA')));
   await assertFails(updateDoc(doc(medic, 'users/medic'), { role: 'superadmin' }));
+});
+
+test('Super Admin activity read state is private and can only be updated by its owner', async () => {
+  const admin = testEnv.authenticatedContext('admin').firestore();
+  const medic = testEnv.authenticatedContext('medic').firestore();
+  await assertSucceeds(updateDoc(doc(admin, 'users/admin'), { activity_read_at: serverTimestamp() }));
+  await assertFails(updateDoc(doc(medic, 'users/medic'), { activity_read_at: serverTimestamp() }));
+  await assertFails(updateDoc(doc(admin, 'users/medic'), { activity_read_at: serverTimestamp() }));
+});
+
+test('Super Admin activity deletions are audited and deletion audit entries cannot be removed', async () => {
+  const admin = testEnv.authenticatedContext('admin').firestore();
+  const batch = writeBatch(admin);
+  batch.delete(doc(admin, 'activityLogs/logA'));
+  batch.set(doc(admin, 'activityLogs/deletionAudit'), {
+    actor_uid: 'admin',
+    user: 'Admin',
+    role: 'superadmin',
+    action: 'Activity Logs Deleted',
+    affected_id: 'deletionAudit',
+    description: '1 activity log entry was deleted (selected).',
+    status: 'warning',
+    timestamp: serverTimestamp(),
+  });
+  await assertSucceeds(batch.commit());
+  await assertFails(deleteDoc(doc(admin, 'activityLogs/deletionAudit')));
+  await assertFails(deleteDoc(doc(testEnv.authenticatedContext('medic').firestore(), 'activityLogs/deletionAudit')));
 });
 
 test('a new account can only create its own pending profile and matching application audit event', async () => {

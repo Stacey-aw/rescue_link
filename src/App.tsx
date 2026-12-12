@@ -4,6 +4,13 @@ import { AuthProvider, useAuth, getDashboardPath } from '@/context/AuthContext';
 import { ToastProvider } from '@/components/ui/Toast';
 import { AppShell } from '@/components/layout/AppShell';
 import { Logo } from '@/components/ui/Logo';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/primitives/alert';
+import { Button } from '@/components/ui/primitives/button';
+import {
+  Card, CardContent, CardHeader, CardTitle,
+} from '@/components/ui/primitives/card';
+import { Skeleton } from '@/components/ui/primitives/skeleton';
+import { TooltipProvider } from '@/components/ui/primitives/tooltip';
 
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { RegisterPage, PendingApprovalPage } from '@/pages/auth/RegisterPage';
@@ -15,6 +22,7 @@ import { HospitalDetailsPage, EditHospitalPage } from '@/pages/admin/HospitalDet
 import { ParamedicApprovalsPage } from '@/pages/admin/ParamedicApprovalsPage';
 import { UserManagementPage } from '@/pages/admin/UserManagementPage';
 import { ActivityLogsPage } from '@/pages/admin/ActivityLogsPage';
+import { GeneralErrorPage, HomePage, NetworkErrorPage, NotFoundPage } from '@/pages/public/Pages';
 
 import { HospitalDashboard } from '@/pages/hospital/HospitalDashboard';
 import { HospitalProfilePage } from '@/pages/hospital/HospitalProfilePage';
@@ -41,10 +49,10 @@ function ProtectedRoute({ children, roles }: { children: ReactNode; roles?: User
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-bg">
-        <div className="flex flex-col items-center gap-4">
+      <div className="flex min-h-screen items-center justify-center bg-background px-4">
+        <div className="flex w-full max-w-sm flex-col items-center gap-6">
           <Logo size="md" />
-          <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+          <Skeleton className="h-2 w-full" />
         </div>
       </div>
     );
@@ -52,7 +60,23 @@ function ProtectedRoute({ children, roles }: { children: ReactNode; roles?: User
 
   if (!user) {
     if (authError) {
-      return <div className="min-h-screen flex items-center justify-center bg-bg p-6"><div className="card max-w-lg p-6 text-center"><Logo size="md" /><h1 className="mt-5 text-xl font-semibold text-navy-900">Sign-in check unavailable</h1><p className="mt-3 text-sm text-navy-600" role="alert">{authError}</p><button type="button" className="btn-primary mt-5" onClick={() => window.location.reload()}>Retry</button></div></div>;
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
+          <Card className="w-full max-w-lg p-6">
+            <CardHeader className="items-center border-b-0 px-0 pt-0 text-center">
+              <Logo size="md" />
+              <CardTitle className="mt-4 text-xl">Sign-in check unavailable</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-6 px-0 pb-0">
+              <Alert variant="destructive">
+                <AlertTitle>Access check failed</AlertTitle>
+                <AlertDescription>{authError}</AlertDescription>
+              </Alert>
+              <Button className="w-full" onClick={() => window.location.reload()}>Retry</Button>
+            </CardContent>
+          </Card>
+        </main>
+      );
     }
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
@@ -67,15 +91,34 @@ function ProtectedRoute({ children, roles }: { children: ReactNode; roles?: User
       : associationStatus === 'invalid'
         ? 'Your hospital association could not be verified against the trusted hospital record.'
         : 'The hospital association could not be loaded. Check your connection and reload this page.';
-    return <div className="min-h-screen flex items-center justify-center bg-bg p-6"><div className="card max-w-lg p-6 text-center"><Logo size="md" /><h1 className="mt-5 text-xl font-semibold text-navy-900">Health Partner association unavailable</h1><p className="mt-3 text-sm text-navy-600" role="alert">{message}</p>{associatedHospital && <p className="mt-2 text-sm text-navy-700">Associated partner: {associatedHospital.name}</p>}<p className="mt-2 text-xs text-navy-500">Ask a Super Admin to verify the hospital and account association.</p><button type="button" className="btn-primary mt-5" onClick={() => window.location.reload()}>Retry</button></div></div>;
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
+        <Card className="w-full max-w-lg p-6">
+          <CardHeader className="items-center border-b-0 px-0 pt-0 text-center">
+            <Logo size="md" />
+            <CardTitle className="mt-4 text-xl">Health Partner association unavailable</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 px-0 pb-0">
+            <Alert variant="destructive" role="alert">
+              <AlertTitle>Association check failed</AlertTitle>
+              <AlertDescription>{message}</AlertDescription>
+            </Alert>
+            {associatedHospital && <p className="text-sm text-muted-foreground">Associated partner: {associatedHospital.name}</p>}
+            <p className="text-sm text-muted-foreground">Ask a Super Admin to verify the hospital and account association.</p>
+            <Button className="w-full" onClick={() => window.location.reload()}>Retry</Button>
+          </CardContent>
+        </Card>
+      </main>
+    );
   }
 
-  return <>{authError && <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900" role="status">{authError}</div>}{children}</>;
+  return <>{authError && <Alert className="rounded-none border-x-0 border-t-0 border-warning-surface bg-warning-surface px-6 text-warning" role="status"><AlertDescription>{authError}</AlertDescription></Alert>}{children}</>;
 }
 
 function RoleRedirect() {
-  const { user } = useAuth();
-  if (!user) return <Navigate to="/login" replace />;
+  const { user, isLoading } = useAuth();
+  if (isLoading) return <div className="flex min-h-screen items-center justify-center bg-background"><Skeleton className="h-2 w-48" /></div>;
+  if (!user) return <HomePage />;
   return <Navigate to={getDashboardPath(user.role)} replace />;
 }
 
@@ -86,6 +129,8 @@ function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/pending-approval" element={<PendingApprovalPage />} />
+      <Route path="/offline" element={<NetworkErrorPage />} />
+      <Route path="/error" element={<GeneralErrorPage />} />
 
       {/* Super Admin routes */}
       <Route path="/admin" element={<ProtectedRoute roles={['superadmin']}><AppShell /></ProtectedRoute>}>
@@ -128,7 +173,7 @@ function AppRoutes() {
 
       {/* Default redirect */}
       <Route path="/" element={<RoleRedirect />} />
-      <Route path="*" element={<RoleRedirect />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 }
@@ -137,9 +182,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <ToastProvider>
-          <AppRoutes />
-        </ToastProvider>
+        <TooltipProvider>
+          <ToastProvider>
+            <AppRoutes />
+          </ToastProvider>
+        </TooltipProvider>
       </AuthProvider>
     </BrowserRouter>
   );

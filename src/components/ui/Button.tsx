@@ -1,4 +1,5 @@
 import { type ReactNode, type ButtonHTMLAttributes } from 'react';
+import { Button as ShadcnButton } from '@/components/ui/primitives/button';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md' | 'lg';
@@ -9,23 +10,23 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   children: ReactNode;
 }
 
-const variantClasses: Record<Variant, string> = {
-  primary: 'btn-primary',
-  secondary: 'btn-secondary',
-  ghost: 'btn-ghost',
-  danger: 'btn-danger',
-};
+const variantMap = {
+  primary: 'default',
+  secondary: 'outline',
+  ghost: 'ghost',
+  danger: 'destructive',
+} as const;
 
-const sizeClasses: Record<Size, string> = {
-  sm: 'btn-sm',
-  md: '',
-  lg: 'btn-lg',
-};
+const sizeMap = {
+  sm: 'sm',
+  md: 'default',
+  lg: 'lg',
+} as const;
 
 export function Button({ variant = 'primary', size = 'md', className = '', children, ...props }: ButtonProps) {
   return (
-    <button className={`${variantClasses[variant]} ${sizeClasses[size]} ${className}`} {...props}>
+    <ShadcnButton variant={variantMap[variant]} size={sizeMap[size]} className={className} {...props}>
       {children}
-    </button>
+    </ShadcnButton>
   );
 }

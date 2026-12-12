@@ -2,12 +2,14 @@ export interface MapProviderConfig {
   tileUrl: string;
   nominatimUrl: string;
   routingUrl: string;
+  overpassUrl: string;
 }
 
 const defaults: MapProviderConfig = {
   tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   nominatimUrl: 'https://nominatim.openstreetmap.org',
   routingUrl: 'https://router.project-osrm.org',
+  overpassUrl: 'https://overpass-api.de/api/interpreter',
 };
 
 let providerConfigRequest: Promise<MapProviderConfig> | undefined;
@@ -23,6 +25,7 @@ export function getMapProviderConfig(): Promise<MapProviderConfig> {
           tileUrl: typeof config.tileUrl === 'string' ? config.tileUrl : defaults.tileUrl,
           nominatimUrl: typeof config.nominatimUrl === 'string' ? config.nominatimUrl.replace(/\/+$/, '') : defaults.nominatimUrl,
           routingUrl: typeof config.routingUrl === 'string' ? config.routingUrl.replace(/\/+$/, '') : defaults.routingUrl,
+          overpassUrl: typeof config.overpassUrl === 'string' ? config.overpassUrl : defaults.overpassUrl,
         };
       })
       .catch(() => defaults);

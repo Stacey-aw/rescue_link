@@ -2,13 +2,28 @@ import { useState, useEffect, type ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Building2, BedDouble, Stethoscope, Activity, Pencil, Users, UserPlus, UserMinus } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/Card';
+import { EmptyState, ErrorState } from '@/components/ui/Feedback';
 import { Badge, StatusBadge } from '@/components/ui/Badge';
 import { subscribeActivity, subscribeHospitals, subscribeUsers, updateHealthPartner, updateHospitalAdministrator } from '@/services/adminFirebase';
 import type { ActivityLog, Hospital, User } from '@/types';
 import { useToast } from '@/components/ui/Toast';
 import { LocationMap, type PatientLocation } from '@/components/dispatch/LocationMap';
 import { ConfirmDialog } from '@/components/ui/Modal';
+import { Button } from '@/components/ui/primitives/button';
+import {
+  Card, CardContent, CardHeader, CardTitle,
+} from '@/components/ui/primitives/card';
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/primitives/select';
+import { Input } from '@/components/ui/primitives/input';
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@/components/ui/primitives/table';
+import {
+  Tabs, TabsContent, TabsList, TabsTrigger,
+} from '@/components/ui/primitives/tabs';
+import { Skeleton } from '@/components/ui/primitives/skeleton';
 
 type Tab = 'overview' | 'services' | 'beds' | 'activity';
 
@@ -28,7 +43,22 @@ export function HospitalDetailsPage() {
     return (
       <div>
         <PageHeader title={loadError ? 'Unable to Load Health Partner' : hospitalLoaded ? 'Health Partner Not Found' : 'Loading Health Partner'} breadcrumbs={[{ label: 'Super Admin' }, { label: 'Health Partners', href: '/admin/hospitals' }]} />
-        <Card><CardBody><p className="text-sm text-navy-400 text-center py-8">{loadError || (hospitalLoaded ? 'The Health Partner does not exist or is unavailable.' : 'Loading live Health Partner details…')}</p></CardBody></Card>
+        <Card>
+          {!hospitalLoaded && !loadError ? (
+            <CardContent className="space-y-4">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-2/3" />
+            </CardContent>
+          ) : (
+            <ErrorState
+              title={loadError ? 'Something went wrong.' : 'Health Partner not found.'}
+              description={loadError ? "We couldn't load this. Try again." : 'This Health Partner does not exist or is unavailable.'}
+              message={loadError}
+              onRetry={() => window.location.reload()}
+            />
+          )}
+        </Card>
       </div>
     );
   }
@@ -51,114 +81,111 @@ export function HospitalDetailsPage() {
         breadcrumbs={[{ label: 'Super Admin' }, { label: 'Health Partners', href: '/admin/hospitals' }, { label: hospital.name }]}
         actions={
           <>
-            <Badge variant={hospital.partner_status === 'active' ? 'success' : 'danger'}>
-              {hospital.partner_status === 'active' ? 'Active' : 'Suspended'}
-            </Badge>
-            <button onClick={() => navigate(`/admin/hospitals/${hospital.id}/edit`)} className="btn-secondary">
-              <Pencil size={16} /> Edit
-            </button>
+            <Badge variant={hospital.partner_status === 'active' ? 'success' : 'danger'}>{hospital.partner_status === 'active' ? 'Active' : 'Suspended'}</Badge>
+            <Button variant="outline" onClick={() => navigate(`/admin/hospitals/${hospital.id}/edit`)}><Pencil /> Edit</Button>
           </>
         }
       />
 
-      <div className="flex gap-1 mb-6 border-b border-navy-50 overflow-x-auto scrollbar-hide">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-              tab === t.id ? 'border-accent text-accent' : 'border-transparent text-navy-400 hover:text-navy-700'
-            }`}
-          >
-            {t.icon} {t.label}
-          </button>
-        ))}
-      </div>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
+        <TabsList className="mb-6 h-auto w-full justify-start gap-2 overflow-x-auto rounded-none border-b border-border bg-transparent p-0">
+          {tabs.map((item) => (
+            <TabsTrigger
+              key={item.id}
+              value={item.id}
+              className="h-12 gap-2 rounded-t-xl rounded-b-none border border-transparent px-4 data-[state=active]:border-border data-[state=active]:border-b-background data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-none"
+            >
+              {item.icon} {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-      {tab === 'overview' && (
+        <TabsContent value="overview">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <Card>
             <CardHeader><CardTitle>Hospital Information</CardTitle></CardHeader>
-            <CardBody className="space-y-3">
-              <div className="flex justify-between"><span className="text-sm text-navy-400">Hospital Name</span><span className="text-sm font-medium text-navy-800">{hospital.name}</span></div>
-              <div className="flex justify-between"><span className="text-sm text-navy-400">Level</span><span className="text-sm font-medium text-navy-800">Level {hospital.level}</span></div>
-              <div className="flex justify-between"><span className="text-sm text-navy-400">Location</span><span className="text-sm font-medium text-navy-800">{hospital.location}</span></div>
-              <div className="flex justify-between"><span className="text-sm text-navy-400">Coordinates</span><span className="text-sm font-mono text-navy-800">{hasCoordinates ? `${hospital.latitude.toFixed(4)}, ${hospital.longitude.toFixed(4)}` : 'Unavailable'}</span></div>
-              <div className="flex justify-between"><span className="text-sm text-navy-400">Max Bed Capacity</span><span className="text-sm font-medium text-navy-800">{hospital.max_bed_capacity}</span></div>
-              <div className="flex justify-between"><span className="text-sm text-navy-400">Available Beds</span><span className="text-sm font-medium text-navy-800">{hospital.available_beds}</span></div>
-              <div className="flex justify-between"><span className="text-sm text-navy-400">Partner Status</span><StatusBadge status={hospital.partner_status} /></div>
-              <div className="flex justify-between"><span className="text-sm text-navy-400">Registration Date</span><span className="text-sm text-navy-800">{new Date(hospital.registration_date).toLocaleDateString()}</span></div>
-            </CardBody>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap justify-between gap-2"><span className="text-sm text-muted-foreground">Hospital Name</span><span className="text-sm font-medium">{hospital.name}</span></div>
+              <div className="flex flex-wrap justify-between gap-2"><span className="text-sm text-muted-foreground">Level</span><span className="text-sm font-medium">Level {hospital.level}</span></div>
+              <div className="flex flex-wrap justify-between gap-2"><span className="text-sm text-muted-foreground">Location</span><span className="text-sm font-medium">{hospital.location}</span></div>
+              <div className="flex flex-wrap justify-between gap-2"><span className="text-sm text-muted-foreground">Coordinates</span><span className="text-sm font-mono">{hasCoordinates ? `${hospital.latitude.toFixed(4)}, ${hospital.longitude.toFixed(4)}` : 'Unavailable'}</span></div>
+              <div className="flex flex-wrap justify-between gap-2"><span className="text-sm text-muted-foreground">Max Bed Capacity</span><span className="text-sm font-medium">{hospital.max_bed_capacity}</span></div>
+              <div className="flex flex-wrap justify-between gap-2"><span className="text-sm text-muted-foreground">Available Beds</span><span className="text-sm font-medium">{hospital.available_beds}</span></div>
+              <div className="flex flex-wrap justify-between gap-2"><span className="text-sm text-muted-foreground">Partner Status</span><StatusBadge status={hospital.partner_status} /></div>
+              <div className="flex flex-wrap justify-between gap-2"><span className="text-sm text-muted-foreground">Registration Date</span><span className="text-sm">{new Date(hospital.registration_date).toLocaleDateString()}</span></div>
+            </CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle>Location Preview</CardTitle></CardHeader>
-            <CardBody>
+            <CardContent>
               {hasCoordinates
-                ? <LocationMap value={{ latitude: hospital.latitude, longitude: hospital.longitude, address: hospital.location, accuracy: 'high' }} onChange={() => undefined} selectionEnabled={false} selectionLabel="Hospital location" heightClass="h-72" showMapErrors />
-                : <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Hospital coordinates are unavailable, so its map cannot be shown.</p>}
-            </CardBody>
+                ? <LocationMap value={{ latitude: hospital.latitude, longitude: hospital.longitude, address: hospital.location, accuracy: 'high' }} onChange={() => undefined} selectionEnabled={false} selectionLabel="Hospital location" heightClass="h-64" showMapErrors />
+                : <p className="rounded-xl border border-warning-surface bg-warning-surface p-4 text-sm text-warning">Hospital coordinates are unavailable, so its map cannot be shown.</p>}
+            </CardContent>
           </Card>
         </div>
-      )}
+        </TabsContent>
 
-      {tab === 'services' && (
+        <TabsContent value="services">
         <Card>
           <CardHeader><CardTitle>Services ({hospital.services?.length || 0})</CardTitle></CardHeader>
-          <CardBody className="p-0">
-            <table className="w-full">
-              <thead><tr className="border-b border-navy-50">
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3">Service</th>
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3">Description</th>
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3">Status</th>
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3">Last Updated</th>
-              </tr></thead>
-              <tbody>
-                {(hospital.services || []).map((s) => (
-                  <tr key={s.id} className="border-b border-navy-50/50">
-                    <td className="px-4 py-3 text-sm font-medium text-navy-800">{s.name}</td>
-                    <td className="px-4 py-3 text-sm text-navy-500">{s.description}</td>
-                    <td className="px-4 py-3"><StatusBadge status={s.status} /></td>
-                    <td className="px-4 py-3 text-sm text-navy-400">{new Date(s.last_updated).toLocaleDateString()}</td>
-                  </tr>
+          {(hospital.services || []).length === 0 ? <EmptyState title="No services listed." message="Services registered for this Health Partner will appear here." /> : (
+            <Table className="min-w-[640px]">
+              <TableHeader><TableRow className="bg-secondary hover:bg-secondary">
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Service</TableHead>
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Description</TableHead>
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</TableHead>
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Last Updated</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {(hospital.services || []).map((service) => (
+                  <TableRow key={service.id}>
+                    <TableCell className="px-4 py-4 font-semibold">{service.name}</TableCell>
+                    <TableCell className="px-4 py-4">{service.description}</TableCell>
+                    <TableCell className="px-4 py-4"><StatusBadge status={service.status} /></TableCell>
+                    <TableCell className="px-4 py-4 text-muted-foreground">{new Date(service.last_updated).toLocaleDateString()}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </CardBody>
+              </TableBody>
+            </Table>
+          )}
         </Card>
-      )}
+        </TabsContent>
 
-      {tab === 'beds' && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Card><CardBody><p className="text-sm text-navy-400">Maximum Capacity</p><p className="text-3xl font-bold text-navy-950 mt-1">{hospital.max_bed_capacity}</p></CardBody></Card>
-          <Card><CardBody><p className="text-sm text-navy-400">Available Beds</p><p className="text-3xl font-bold text-green-600 mt-1">{hospital.available_beds}</p></CardBody></Card>
-          <Card><CardBody><p className="text-sm text-navy-400">Utilization</p><p className="text-3xl font-bold text-navy-950 mt-1">{utilization}%</p><div className="h-2 bg-navy-50 rounded-full mt-2"><div className="h-full bg-accent rounded-full" style={{ width: `${utilization}%` }} /></div></CardBody></Card>
+        <TabsContent value="beds">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Card><CardContent className="p-6"><p className="text-sm text-muted-foreground">Maximum Capacity</p><p className="mt-2 text-[length:var(--type-h2-size)] font-bold leading-[var(--type-h2-line)] tabular-nums">{hospital.max_bed_capacity}</p></CardContent></Card>
+          <Card><CardContent className="p-6"><p className="text-sm text-muted-foreground">Available Beds</p><p className="mt-2 text-[length:var(--type-h2-size)] font-bold leading-[var(--type-h2-line)] text-success tabular-nums">{hospital.available_beds}</p></CardContent></Card>
+          <Card><CardContent className="p-6"><p className="text-sm text-muted-foreground">Utilization</p><p className="mt-2 text-[length:var(--type-h2-size)] font-bold leading-[var(--type-h2-line)] tabular-nums">{utilization}%</p><div className="mt-4 h-2 overflow-hidden rounded-full bg-secondary" role="progressbar" aria-valuenow={utilization} aria-valuemin={0} aria-valuemax={100} aria-label="Bed utilization"><div className="h-full rounded-full bg-accent" style={{ width: `${utilization}%` }} /></div></CardContent></Card>
         </div>
-      )}
+        </TabsContent>
 
-      {tab === 'activity' && (
+        <TabsContent value="activity">
         <Card>
           <CardHeader><CardTitle>Activity History</CardTitle></CardHeader>
-          <CardBody>
-            <div className="space-y-3">
+          <CardContent className="space-y-4">
+            {logs.filter((entry) => entry.affected_id === hospital.id).length === 0 ? (
+              <EmptyState title="No activity recorded." message="Updates for this Health Partner will appear here." />
+            ) : (
+              <div className="space-y-4">
               {logs.filter((a) => a.affected_id === hospital.id).slice(0, 10).map((a) => (
-                <div key={a.id} className="flex items-start gap-3 p-3 rounded-lg bg-navy-50/30">
-                  <div className="w-8 h-8 rounded-lg bg-white flex items-center justify-center shrink-0">
-                    <Activity size={14} className="text-navy-500" />
+                <div key={a.id} className="flex items-start gap-4 rounded-xl bg-secondary p-4">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-background">
+                    <Activity className="size-4 text-muted-foreground" />
                   </div>
-                  <div>
-                    <p className="text-sm font-medium text-navy-800">{a.action}</p>
-                    <p className="text-xs text-navy-400">{a.description}</p>
-                    <p className="text-[10px] text-navy-300 mt-0.5">{a.user} · {new Date(a.timestamp).toLocaleString()}</p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">{a.action}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{a.description}</p>
+                    <p className="mt-2 text-xs text-muted-foreground">{a.user} · {new Date(a.timestamp).toLocaleString()}</p>
                   </div>
                 </div>
               ))}
-              {logs.filter((a) => a.affected_id === hospital.id).length === 0 && (
-                <p className="text-sm text-navy-400 text-center py-8">No activity recorded.</p>
-              )}
-            </div>
-          </CardBody>
+              </div>
+            )}
+          </CardContent>
         </Card>
-      )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -170,12 +197,13 @@ export function EditHospitalPage() {
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [loadError, setLoadError] = useState('');
+  const [hospitalsLoading, setHospitalsLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [usersLoading, setUsersLoading] = useState(true);
   const [userLoadError, setUserLoadError] = useState('');
   const [selectedAdminId, setSelectedAdminId] = useState('');
   const [associationAction, setAssociationAction] = useState<'save' | 'remove' | null>(null);
-  useEffect(() => subscribeHospitals(setHospitals, (e) => setLoadError(e.message)), []);
+  useEffect(() => subscribeHospitals((items) => { setHospitals(items); setHospitalsLoading(false); }, (e) => { setLoadError(e.message); setHospitalsLoading(false); }), []);
   useEffect(() => subscribeUsers((items) => { setUsers(items); setUsersLoading(false); }, (e) => { setUserLoadError(e.message); setUsersLoading(false); }), []);
   const hospital = hospitals.find((h) => h.id === id);
   const hospitalName = hospital?.name;
@@ -195,7 +223,27 @@ export function EditHospitalPage() {
   useEffect(() => setSelectedAdminId(hospital?.admin_id || ''), [hospital?.admin_id]);
 
   if (!hospital) {
-    return <div><PageHeader title="Health Partner" /><Card><CardBody><p className="text-sm text-navy-400 text-center py-8">{loadError || 'Loading Health Partner details…'}</p></CardBody></Card></div>;
+    return (
+      <div>
+        <PageHeader title="Health Partner" />
+        <Card>
+          {hospitalsLoading ? (
+            <CardContent className="space-y-4">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-2/3" />
+            </CardContent>
+          ) : (
+            <ErrorState
+              title={loadError ? 'Something went wrong.' : 'Health Partner not found.'}
+              description={loadError ? "We couldn't load this. Try again." : 'This Health Partner does not exist or is unavailable.'}
+              message={loadError}
+              onRetry={() => window.location.reload()}
+            />
+          )}
+        </Card>
+      </div>
+    );
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -217,11 +265,8 @@ export function EditHospitalPage() {
   const eligibleAdmins = users.filter((user) => user.role === 'healthpartner' && ['approved', 'suspended'].includes(user.status) && !user.deleted && (!user.hospital_id || user.hospital_id === hospital.id));
   const confirmAssociationChange = async () => {
     const nextId = associationAction === 'remove' ? null : selectedAdminId || null;
-    try {
-      await updateHospitalAdministrator(hospital.id, nextId);
-      toast('success', nextId ? 'Health Partner administrator association updated.' : 'Health Partner administrator association removed.');
-      setAssociationAction(null);
-    } catch (cause) { toast('error', cause instanceof Error ? cause.message : 'Unable to update the association.'); }
+    await updateHospitalAdministrator(hospital.id, nextId);
+    toast('success', nextId ? 'Health Partner administrator association updated.' : 'Health Partner administrator association removed.');
   };
 
   return (
@@ -230,13 +275,19 @@ export function EditHospitalPage() {
         title="Edit Hospital"
         description={hospital.name}
         breadcrumbs={[{ label: 'Super Admin' }, { label: 'Health Partners', href: '/admin/hospitals' }, { label: hospital.name, href: `/admin/hospitals/${hospital.id}` }, { label: 'Edit' }]}
-        actions={<a href="#hospital-users" className="btn-secondary"><Users size={16} /> Manage Users</a>}
+        actions={<Button variant="outline" asChild><a href="#hospital-users"><Users /> Manage Users</a></Button>}
       />
-      <Card className="max-w-2xl">
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div><label className="label">Hospital Name</label><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-            <div><label className="label">Hospital Level</label><select className="input" value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}>{[2, 3, 4, 5, 6].map((l) => <option key={l} value={l}>Level {l}</option>)}</select></div>
+      <Card>
+        <form onSubmit={handleSubmit} className="space-y-6 p-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2"><label className="label" htmlFor="edit-hospital-name">Hospital Name</label><Input id="edit-hospital-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+            <div className="space-y-2">
+              <label className="label" htmlFor="edit-hospital-level">Hospital Level</label>
+              <Select value={form.level} onValueChange={(value) => setForm({ ...form, level: value })}>
+                <SelectTrigger id="edit-hospital-level" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{[2, 3, 4, 5, 6].map((level) => <SelectItem key={level} value={String(level)}>Level {level}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
           </div>
           <div>
             <label className="label">Hospital location</label>
@@ -248,46 +299,51 @@ export function EditHospitalPage() {
               }}
               selectionLabel="Hospital location"
               selectionHint="Search for the hospital, select a result, then tap the map or drag the pin to adjust its location."
-              heightClass="h-[300px]"
+              heightClass="h-64"
               showMapErrors
               showGeocoderAttribution
             />
-            <div className="mt-3"><label className="label" htmlFor="hospital-location-address">Location description</label><input id="hospital-location-address" className="input" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} /></div>
+            <div className="mt-4 space-y-2"><label className="label" htmlFor="hospital-location-address">Location description</label><Input id="hospital-location-address" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} /></div>
           </div>
-          <div><label className="label">Maximum Bed Capacity</label><input type="number" className="input" value={form.max_bed_capacity} onChange={(e) => setForm({ ...form, max_bed_capacity: e.target.value })} /></div>
-          <div className="flex items-center justify-end gap-3 pt-4">
-            <button type="button" className="btn-secondary" onClick={() => navigate(`/admin/hospitals/${hospital.id}`)}>Cancel</button>
-            <button type="submit" disabled={saving} className="btn-primary">{saving ? 'Saving…' : 'Save Changes'}</button>
+          <div className="space-y-2"><label className="label" htmlFor="edit-bed-capacity">Maximum Bed Capacity</label><Input id="edit-bed-capacity" type="number" value={form.max_bed_capacity} onChange={(e) => setForm({ ...form, max_bed_capacity: e.target.value })} /></div>
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <Button type="button" variant="outline" onClick={() => navigate(`/admin/hospitals/${hospital.id}`)}>Cancel</Button>
+            <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</Button>
           </div>
         </form>
       </Card>
 
-      <div id="hospital-users" className="mt-5 max-w-2xl scroll-mt-6"><Card>
+      <div id="hospital-users" className="mt-8 scroll-mt-6"><Card>
         <CardHeader><CardTitle>Associated Health Partner User</CardTitle></CardHeader>
-        <CardBody className="space-y-4">
-          <p className="text-sm text-navy-600">Assign one approved Health Partner account to administer this hospital. A user can only be associated with one hospital.</p>
-          {currentAdmin ? <div className="rounded-lg bg-navy-50 p-3"><p className="text-sm font-medium text-navy-900">{currentAdmin.full_name}</p><p className="mt-0.5 text-xs text-navy-500">{currentAdmin.email} · {currentAdmin.status}</p></div> : <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">No administrator is currently associated.</p>}
-          {userLoadError && <p className="text-sm text-red-700">Unable to load users: {userLoadError}</p>}
+        <CardContent className="space-y-6">
+          <p className="text-sm leading-5 text-muted-foreground">Assign one approved Health Partner account to administer this hospital. A user can only be associated with one hospital.</p>
+          {currentAdmin ? <div className="rounded-xl bg-secondary p-4"><p className="text-sm font-semibold">{currentAdmin.full_name}</p><p className="mt-2 text-xs text-muted-foreground">{currentAdmin.email} · {currentAdmin.status}</p></div> : <p className="rounded-xl border border-warning-surface bg-warning-surface p-4 text-sm text-warning">No administrator is currently associated.</p>}
+          {usersLoading && <div className="space-y-3"><Skeleton className="h-4 w-48" /><Skeleton className="h-12 w-full" /></div>}
+          {userLoadError && <ErrorState message={userLoadError} onRetry={() => window.location.reload()} />}
           <div>
             <label className="label" htmlFor="hospital-admin-user">Choose an existing Health Partner user</label>
-            <select id="hospital-admin-user" className="input" value={selectedAdminId} onChange={(event) => setSelectedAdminId(event.target.value)} disabled={usersLoading || !!userLoadError || hospital.partner_status === 'suspended'}>
-              <option value="">Select a user</option>
-              {eligibleAdmins.map((user) => <option key={user.id} value={user.id}>{user.full_name} · {user.email} · {user.status}</option>)}
-            </select>
-            {usersLoading && <p className="mt-1 text-xs text-navy-400">Loading eligible users…</p>}
-            {hospital.partner_status === 'suspended' && <p className="mt-1 text-xs text-amber-700">Resume this Health Partner before assigning a user.</p>}
+            <Select value={selectedAdminId || 'none'} onValueChange={(value) => setSelectedAdminId(value === 'none' ? '' : value)}>
+              <SelectTrigger id="hospital-admin-user" className="w-full" disabled={usersLoading || !!userLoadError || hospital.partner_status === 'suspended'}>
+                <SelectValue placeholder="Select a user" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Select a user</SelectItem>
+                {eligibleAdmins.map((user) => <SelectItem key={user.id} value={user.id}>{user.full_name} · {user.email} · {user.status}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {hospital.partner_status === 'suspended' && <p className="mt-2 text-xs text-warning">Resume this Health Partner before assigning a user.</p>}
           </div>
-          <p className="text-xs text-navy-500">Changing or removing an approved user suspends their access until they are assigned again and restored by a Super Admin. Suspended users remain suspended when assigned.</p>
-          <div className="flex justify-end gap-2">
-            {hospital.admin_id && <button type="button" className="btn-secondary text-red-700" onClick={() => { setSelectedAdminId(''); setAssociationAction('remove'); }}><UserMinus size={16} /> Remove association</button>}
-            <button type="button" className="btn-primary" disabled={usersLoading || !!userLoadError || hospital.partner_status === 'suspended' || !selectedAdminId || selectedAdminId === (hospital.admin_id || '')} onClick={() => setAssociationAction('save')}><UserPlus size={16} /> Save association</button>
+          <p className="text-xs leading-4 text-muted-foreground">Changing or removing an approved user suspends their access until they are assigned again and restored by a Super Admin. Suspended users remain suspended when assigned.</p>
+          <div className="flex flex-wrap justify-end gap-3">
+            {hospital.admin_id && <Button type="button" variant="outline" className="text-danger" onClick={() => { setSelectedAdminId(''); setAssociationAction('remove'); }}><UserMinus /> Remove association</Button>}
+            <Button type="button" disabled={usersLoading || !!userLoadError || hospital.partner_status === 'suspended' || !selectedAdminId || selectedAdminId === (hospital.admin_id || '')} onClick={() => setAssociationAction('save')}><UserPlus /> Save association</Button>
           </div>
-        </CardBody>
+        </CardContent>
       </Card></div>
       <ConfirmDialog
         open={!!associationAction}
         onClose={() => { setAssociationAction(null); setSelectedAdminId(hospital.admin_id || ''); }}
-        onConfirm={() => void confirmAssociationChange()}
+        onConfirm={confirmAssociationChange}
         title={associationAction === 'remove' ? 'Remove Hospital User' : 'Save Hospital User Association'}
         message={associationAction === 'remove' ? 'Remove the current user from this hospital? An approved account will be suspended so it cannot retain access without an association.' : 'Change this hospital’s associated user? If the current administrator is approved, that account will be suspended until reassigned.'}
         confirmLabel={associationAction === 'remove' ? 'Remove Association' : 'Save Association'}

@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mail, Lock, Eye, EyeOff, AlertCircle, ShieldCheck, Loader2 } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
 import { useAuth, getDashboardPath } from '@/context/AuthContext';
 import { Logo } from '@/components/ui/Logo';
+import { PageIllustration } from '@/components/ui/PageIllustration';
+import { Alert, AlertDescription } from '@/components/ui/primitives/alert';
+import { Button } from '@/components/ui/primitives/button';
+import { Input } from '@/components/ui/primitives/input';
+import loginIllustration from '@/assets/logins.svg';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -37,122 +42,114 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex">
-      {/* Left panel */}
-      <div className="hidden lg:flex lg:w-1/2 bg-navy-950 relative overflow-hidden">
-        <div className="absolute inset-0 opacity-10" style={{ backgroundImage: 'radial-gradient(circle at 30% 50%, #5B65DC 0%, transparent 50%)' }} />
-        <div className="relative z-10 flex flex-col justify-between p-12 w-full">
-          <Logo size="lg" light />
-          <div>
-            <h1 className="text-4xl font-bold text-white leading-tight">
-              Connecting emergency<br />response with the right<br />care, instantly.
-            </h1>
-            <p className="text-navy-200 mt-4 text-lg max-w-md">
-              Rescue Link bridges paramedic dispatch teams and hospitals for faster, smarter emergency healthcare coordination.
-            </p>
-            <div className="flex items-center gap-6 mt-8">
-              <div className="flex items-center gap-2 text-navy-200">
-                <ShieldCheck size={20} className="text-accent" />
-                <span className="text-sm">Role-based access</span>
-              </div>
-              <div className="flex items-center gap-2 text-navy-200">
-                <ShieldCheck size={20} className="text-accent" />
-                <span className="text-sm">Real-time matching</span>
-              </div>
-            </div>
-          </div>
-          <p className="text-xs text-navy-300">Secure access for emergency response and healthcare coordination.</p>
+    <main className="grid min-h-screen bg-background md:grid-cols-2">
+      <section className="hidden items-center justify-center bg-secondary px-8 py-12 md:flex lg:px-16">
+        <div className="flex w-full max-w-xl flex-col items-center gap-8">
+          <div className="self-start"><Logo size="md" light /></div>
+          <PageIllustration
+            src={loginIllustration}
+            alt=""
+            aria-hidden="true"
+            className="max-w-[85%]"
+            containerClassName="w-full max-w-md"
+          />
         </div>
-      </div>
+      </section>
 
-      {/* Right panel */}
-      <div className="flex-1 flex items-center justify-center p-6 bg-bg">
-        <div className="w-full max-w-sm">
-          <div className="lg:hidden mb-8 flex justify-center">
-            <Logo size="md" />
+      <section className="flex items-center justify-center px-4 py-8 md:px-8 lg:px-16">
+        <div className="w-full max-w-md">
+          <div className="mx-auto mb-6 w-full max-w-48 md:hidden">
+            <PageIllustration src={loginIllustration} alt="" aria-hidden="true" containerClassName="p-3" />
           </div>
-          <h2 className="text-2xl font-bold text-navy-950">Welcome back</h2>
-          <p className="text-sm text-navy-400 mt-1">Sign in to your Rescue Link account</p>
+          <div className="mb-8 flex justify-center md:hidden"><Logo size="sm" /></div>
+          <h1 className="text-[length:var(--type-h1-size)] font-bold leading-[var(--type-h1-line)] tracking-tight">
+            Welcome back
+          </h1>
+          <p className="mt-2 text-sm leading-5 text-muted-foreground">Log in to continue where you left off.</p>
 
-          {error && (
-            <div className="mt-4 flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-100">
-              <AlertCircle size={18} className="text-red-500 shrink-0 mt-0.5" />
-              <p className="text-sm text-red-700">{error}</p>
-            </div>
-          )}
-          {authMessage && <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3" role="status"><AlertCircle size={18} className="mt-0.5 shrink-0 text-amber-600" /><p className="text-sm text-amber-900">{authMessage}</p></div>}
-          {authError && <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3" role="status"><AlertCircle size={18} className="mt-0.5 shrink-0 text-amber-600" /><p className="text-sm text-amber-900">{authError}</p></div>}
+          <div className="mt-6 space-y-3">
+            {error && (
+              <Alert variant="destructive">
+                <AlertCircle />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            {authMessage && (
+              <Alert className="border-warning-surface bg-warning-surface text-warning" role="status">
+                <AlertCircle />
+                <AlertDescription>{authMessage}</AlertDescription>
+              </Alert>
+            )}
+            {authError && (
+              <Alert className="border-warning-surface bg-warning-surface text-warning" role="status">
+                <AlertCircle />
+                <AlertDescription>{authError}</AlertDescription>
+              </Alert>
+            )}
+          </div>
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            <div>
-              <label className="label">Email address</label>
+          <form onSubmit={handleSubmit} className="mt-8 space-y-6">
+            <div className="space-y-2">
+              <label className="label" htmlFor="login-email">Email address</label>
               <div className="relative">
-                <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-navy-300" />
-                <input
+                <Mail className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  id="login-email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="input pl-10"
+                  onChange={(event) => setEmail(event.target.value)}
+                  className="pl-12"
                   placeholder="you@example.com"
+                  autoComplete="email"
                   required
                 />
               </div>
             </div>
-            <div>
-              <label className="label">Password</label>
+            <div className="space-y-2">
+              <label className="label" htmlFor="login-password">Password</label>
               <div className="relative">
-                <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-navy-300" />
-                <input
+                <Lock className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  id="login-password"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="input pl-10 pr-10"
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="pl-12 pr-12"
                   placeholder="Enter your password"
+                  autoComplete="current-password"
                   required
                 />
-                <button
+                <Button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-navy-300 hover:text-navy-600"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="absolute right-2 top-2"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
                 >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
+                  {showPassword ? <EyeOff /> : <Eye />}
+                </Button>
               </div>
             </div>
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked
-                  disabled
-                  className="w-4 h-4 rounded border-navy-200 text-accent focus:ring-accent/30"
-                />
-                <span className="text-sm text-navy-600">Stay signed in on this device</span>
-              </label>
-              <button type="button" className="text-sm text-accent hover:underline">
+            <div className="flex justify-end">
+              <Button type="button" variant="link" size="xs" className="text-sm">
                 Forgot password?
-              </button>
+              </Button>
             </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="btn-primary w-full btn-lg"
-            >
-              {loading ? <><Loader2 size={18} className="animate-spin" /> Signing in...</> : 'Sign in'}
-            </button>
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? <><Loader2 className="animate-spin" /> Logging in...</> : 'Log In'}
+            </Button>
           </form>
 
-          <div className="mt-6 text-center">
-            <p className="text-sm text-navy-400">
-              New to Rescue Link?{' '}
-              <Link to="/register" className="text-accent font-medium hover:underline">
-                Register here
-              </Link>
-            </p>
-          </div>
-
+          <p className="mt-8 text-center text-sm text-muted-foreground">
+            Don't have an account?{' '}
+            <Link to="/register" className="font-semibold text-foreground underline-offset-4 hover:underline">
+              Sign up
+            </Link>
+          </p>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

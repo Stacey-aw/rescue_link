@@ -20,6 +20,7 @@ export function HospitalMatchList({ matches, selectedHospitalId, onSelect, requi
     <div className="space-y-3">
       {matches.map((match) => {
         const selected = selectedHospitalId === match.hospital.id;
+        const recommended = match.is_suitable && matches.find((item) => item.is_suitable)?.hospital.id === match.hospital.id;
         return (
           <Card key={match.hospital.id} className={selected ? 'border-accent ring-2 ring-accent/20' : ''}>
             <CardBody className="space-y-4">
@@ -30,13 +31,14 @@ export function HospitalMatchList({ matches, selectedHospitalId, onSelect, requi
                     <Badge variant="info">Level {match.hospital.level}</Badge>
                     <StatusBadge status={match.hospital.partner_status} />
                     <Badge variant={match.is_suitable ? 'success' : 'danger'}>{match.is_suitable ? 'Meets recorded checks' : 'Not suitable'}</Badge>
+                    {recommended && <Badge variant="info">Recommended · nearest suitable partner</Badge>}
                   </div>
                   <p className="mt-1 flex items-center gap-1.5 text-sm text-navy-500"><MapPin size={14} />{match.hospital.location}</p>
                 </div>
                 <div className="flex items-center gap-3 self-start rounded-lg bg-navy-50/70 px-3 py-2">
                   <div className="text-right">
                     <p className="text-2xl font-bold leading-none text-navy-950">{match.match_percentage}%</p>
-                    <p className="mt-1 text-[10px] text-navy-500">suitability score</p>
+                      <p className="mt-1 text-[10px] text-navy-500">recorded suitability score</p>
                   </div>
                   <div className="h-10 w-1.5 overflow-hidden rounded-full bg-navy-200" aria-hidden="true">
                     <div className="w-full rounded-full bg-accent" style={{ height: `${match.match_percentage}%`, marginTop: `${100 - match.match_percentage}%` }} />
@@ -50,7 +52,7 @@ export function HospitalMatchList({ matches, selectedHospitalId, onSelect, requi
                   <p className="mt-1 text-sm font-semibold text-navy-900">{match.distance_km} km</p>
                 </div>
                 <div className="rounded-lg border border-navy-50 p-3">
-                  <p className="flex items-center gap-1.5 text-xs text-navy-500"><BedDouble size={13} />Available beds</p>
+                  <p className="flex items-center gap-1.5 text-xs text-navy-500"><BedDouble size={13} />Recorded available beds</p>
                   <p className="mt-1 text-sm font-semibold text-navy-900">{match.available_beds} / {match.hospital.max_bed_capacity}</p>
                 </div>
                 <div className="rounded-lg border border-navy-50 p-3">

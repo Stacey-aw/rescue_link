@@ -1,5 +1,9 @@
 import { type ReactNode } from 'react';
-import { ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@/components/ui/primitives/table';
+import { Button } from '@/components/ui/primitives/button';
 
 export interface Column<T> {
   key: string;
@@ -29,58 +33,52 @@ export function DataTable<T extends { id: string }>({
   onSort,
 }: DataTableProps<T>) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full">
-        <thead>
-          <tr className="border-b border-navy-50">
-            {columns.map((col) => (
-              <th
-                key={col.key}
-                className={`text-left text-xs font-semibold text-navy-400 uppercase tracking-wider px-4 py-3 ${col.className || ''}`}
-              >
-                {col.sortable && onSort ? (
-                  <button
-                    onClick={() => onSort(col.key)}
-                    className="flex items-center gap-1 hover:text-navy-700 transition-colors"
-                  >
-                    {col.header}
-                    {sortKey === col.key ? (
-                      sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
-                    ) : (
-                      <ArrowUpDown size={12} className="opacity-40" />
-                    )}
-                  </button>
-                ) : (
-                  col.header
-                )}
-              </th>
+    <Table>
+      <TableHeader>
+        <TableRow className="bg-secondary hover:bg-secondary">
+          {columns.map((column) => (
+            <TableHead key={column.key} scope="col" className={`h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground ${column.className || ''}`}>
+              {column.sortable && onSort ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="-ml-2 h-8 gap-2 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
+                  onClick={() => onSort(column.key)}
+                  aria-label={`Sort by ${column.header}`}
+                  aria-sort={sortKey === column.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                >
+                  {column.header}
+                  {sortKey === column.key
+                    ? sortDir === 'asc' ? <ArrowUp /> : <ArrowDown />
+                    : <ArrowUpDown className="opacity-60" />}
+                </Button>
+              ) : column.header}
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {data.length === 0 ? (
+          <TableRow>
+            <TableCell colSpan={columns.length} className="h-24 px-4 text-center text-sm text-muted-foreground">
+              {emptyMessage}
+            </TableCell>
+          </TableRow>
+        ) : data.map((row) => (
+          <TableRow
+            key={row.id}
+            onClick={() => onRowClick?.(row)}
+            className={onRowClick ? 'cursor-pointer' : undefined}
+          >
+            {columns.map((column) => (
+              <TableCell key={column.key} className={`px-4 py-4 text-sm ${column.className || ''}`}>
+                {column.render ? column.render(row) : (row as Record<string, ReactNode>)[column.key]}
+              </TableCell>
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.length === 0 ? (
-            <tr>
-              <td colSpan={columns.length} className="text-center py-12 text-sm text-navy-400">
-                {emptyMessage}
-              </td>
-            </tr>
-          ) : (
-            data.map((row) => (
-              <tr
-                key={row.id}
-                onClick={() => onRowClick?.(row)}
-                className={`border-b border-navy-50/50 transition-colors ${onRowClick ? 'cursor-pointer hover:bg-navy-50/30' : ''}`}
-              >
-                {columns.map((col) => (
-                  <td key={col.key} className={`px-4 py-3 text-sm text-navy-700 ${col.className || ''}`}>
-                    {col.render ? col.render(row) : (row as Record<string, ReactNode>)[col.key]}
-                  </td>
-                ))}
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-    </div>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

@@ -102,6 +102,8 @@ export function DispatchDetailsPage() {
         <Card><CardBody className="space-y-2 text-sm">
           <div className="flex justify-between"><span className="text-navy-400">Caller Name</span><span className="text-navy-700">{emergencyCase.caller_name || 'Unknown'}</span></div>
           <div className="flex justify-between"><span className="text-navy-400">Caller Phone</span><span className="text-navy-700">{emergencyCase.caller_phone || 'Unknown'}</span></div>
+          <div className="flex justify-between"><span className="text-navy-400">Next-of-Kin Name</span><span className="text-navy-700">{emergencyCase.next_of_kin_name || 'Not provided'}</span></div>
+          <div className="flex justify-between"><span className="text-navy-400">Next-of-Kin Phone Number</span><span className="text-navy-700">{emergencyCase.next_of_kin_phone || 'Not provided'}</span></div>
           <div className="flex justify-between"><span className="text-navy-400">Emergency Description</span><span className="text-navy-700">{emergencyCase.emergency_description}</span></div>
           <div className="flex justify-between"><span className="text-navy-400">Number of Patients</span><span className="text-navy-700">{emergencyCase.number_of_patients}</span></div>
           {emergencyCase.additional_notes && <div className="flex justify-between"><span className="text-navy-400">Additional Notes</span><span className="text-navy-700">{emergencyCase.additional_notes}</span></div>}
@@ -146,6 +148,15 @@ export function DispatchDetailsPage() {
           <div className="flex justify-between"><span className="text-navy-400">Location</span><span className="text-navy-700">{hospital.location}</span></div>
           <div className="flex justify-between"><span className="text-navy-400">Available Beds</span><span className="text-green-600 font-medium">{hospital.available_beds}</span></div>
           <div><p className="text-navy-400 mb-1">Services</p><div className="flex flex-wrap gap-1.5">{hospital.services.map((s) => <Badge key={s.id} variant={s.status === 'available' ? 'success' : 'danger'}>{s.name}</Badge>)}</div></div>
+        </CardBody></Card>
+      )}
+      {tab === 'hospital' && emergencyCase.external_destination && (
+        <Card><CardBody className="space-y-2 text-sm">
+          <p className="font-semibold text-amber-800">External facility · Not a Rescue Link Health Partner</p>
+          <div className="flex justify-between"><span className="text-navy-400">Name</span><span className="font-medium text-navy-800">{emergencyCase.external_destination.name}</span></div>
+          <div className="flex justify-between"><span className="text-navy-400">Category</span><span className="text-navy-700">{emergencyCase.external_destination.category}</span></div>
+          <div className="flex justify-between"><span className="text-navy-400">Location</span><span className="text-navy-700">{emergencyCase.external_destination.address || `${emergencyCase.external_destination.latitude.toFixed(5)}, ${emergencyCase.external_destination.longitude.toFixed(5)}`}</span></div>
+          <p className="text-xs text-navy-500">Availability and emergency acceptance are not verified.</p>
         </CardBody></Card>
       )}
 

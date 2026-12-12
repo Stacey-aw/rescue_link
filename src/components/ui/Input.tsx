@@ -1,4 +1,13 @@
-import { type InputHTMLAttributes, type TextareaHTMLAttributes, type SelectHTMLAttributes, type ReactNode, forwardRef } from 'react';
+import {
+  type InputHTMLAttributes,
+  type TextareaHTMLAttributes,
+  type SelectHTMLAttributes,
+  type ReactNode,
+  forwardRef,
+} from 'react';
+import { cn } from '@/lib/utils';
+import { Input as ShadcnInput } from '@/components/ui/primitives/input';
+import { Textarea as ShadcnTextarea } from '@/components/ui/primitives/textarea';
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -8,19 +17,23 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
-  ({ label, error, hint, suffix, className = '', ...props }, ref) => {
-    return (
-      <div className="w-full">
-        {label && <label className="label">{label}</label>}
-        <div className="relative">
-          <input ref={ref} className={`input ${error ? 'border-red-400 focus:ring-red-200' : ''} ${suffix ? 'pr-10' : ''} ${className}`} {...props} />
-          {suffix && <div className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-navy-400">{suffix}</div>}
-        </div>
-        {error && <p className="mt-1 text-xs text-red-500">{error}</p>}
-        {hint && !error && <p className="mt-1 text-xs text-navy-400">{hint}</p>}
+  ({ label, error, hint, suffix, className = '', id, ...props }, ref) => (
+    <div className="w-full">
+      {label && <label className="label" htmlFor={id}>{label}</label>}
+      <div className="relative">
+        <ShadcnInput
+          ref={ref}
+          id={id}
+          aria-invalid={Boolean(error) || props['aria-invalid']}
+          className={cn(error && 'border-destructive focus-visible:ring-destructive/20', suffix && 'pr-12', className)}
+          {...props}
+        />
+        {suffix && <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{suffix}</span>}
       </div>
-    );
-  }
+      {error && <p className="mt-2 text-xs text-danger" role="alert">{error}</p>}
+      {hint && !error && <p className="mt-2 text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  ),
 );
 Input.displayName = 'Input';
 
@@ -30,15 +43,19 @@ interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
 }
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ label, error, className = '', ...props }, ref) => {
-    return (
-      <div className="w-full">
-        {label && <label className="label">{label}</label>}
-        <textarea ref={ref} className={`input min-h-[80px] resize-y ${error ? 'border-red-400' : ''} ${className}`} {...props} />
-        {error && <p className="mt-1 text-xs text-red-500">{error}</p>}
-      </div>
-    );
-  }
+  ({ label, error, className = '', id, ...props }, ref) => (
+    <div className="w-full">
+      {label && <label className="label" htmlFor={id}>{label}</label>}
+      <ShadcnTextarea
+        ref={ref}
+        id={id}
+        aria-invalid={Boolean(error) || props['aria-invalid']}
+        className={cn(error && 'border-destructive focus-visible:ring-destructive/20', className)}
+        {...props}
+      />
+      {error && <p className="mt-2 text-xs text-danger" role="alert">{error}</p>}
+    </div>
+  ),
 );
 Textarea.displayName = 'Textarea';
 
@@ -49,16 +66,24 @@ interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 }
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
-  ({ label, error, className = '', children, ...props }, ref) => {
-    return (
-      <div className="w-full">
-        {label && <label className="label">{label}</label>}
-        <select ref={ref} className={`input appearance-none bg-no-repeat ${className}`} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%235B65DC' d='M6 8L1 3h10z'/%3E%3C/svg%3E\")", backgroundPosition: 'right 12px center', backgroundSize: '12px', paddingRight: '32px' }} {...props}>
-          {children}
-        </select>
-        {error && <p className="mt-1 text-xs text-red-500">{error}</p>}
-      </div>
-    );
-  }
+  ({ label, error, className = '', id, children, ...props }, ref) => (
+    <div className="w-full">
+      {label && <label className="label" htmlFor={id}>{label}</label>}
+      <select
+        ref={ref}
+        id={id}
+        className={cn(
+          'min-h-12 w-full rounded-xl border border-input bg-secondary px-4 py-3 text-sm text-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
+          error && 'border-destructive',
+          className,
+        )}
+        aria-invalid={Boolean(error) || props['aria-invalid']}
+        {...props}
+      >
+        {children}
+      </select>
+      {error && <p className="mt-2 text-xs text-danger" role="alert">{error}</p>}
+    </div>
+  ),
 );
 Select.displayName = 'Select';

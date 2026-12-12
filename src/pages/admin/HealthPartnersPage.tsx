@@ -2,15 +2,25 @@ import { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Search, Plus, Eye, Pencil, Ban, RotateCcw, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { Card } from '@/components/ui/Card';
+import { EmptyState, ErrorState } from '@/components/ui/Feedback';
 import { StatusBadge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Input, Select } from '@/components/ui/Input';
+import { Input } from '@/components/ui/Input';
 import { ConfirmDialog } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
 import { LocationMap, type PatientLocation } from '@/components/dispatch/LocationMap';
 import { createHealthPartner, manageHealthPartner, subscribeHospitals, subscribeUsers } from '@/services/adminFirebase';
 import type { Hospital, HospitalLevel, User } from '@/types';
+import { Button } from '@/components/ui/primitives/button';
+import { Card, CardContent } from '@/components/ui/primitives/card';
+import { Input as ShadcnInput } from '@/components/ui/primitives/input';
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/primitives/select';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/primitives/radio-group';
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@/components/ui/primitives/table';
+import { Skeleton } from '@/components/ui/primitives/skeleton';
 
 export function HealthPartnersPage() {
   const navigate = useNavigate();
@@ -53,16 +63,19 @@ export function HealthPartnersPage() {
     }
   };
 
-  const handleSuspend = (h: Hospital) => {
-    void manageHealthPartner(h.id, 'suspend').then(() => toast('success', `${h.name} has been suspended.`)).catch((e) => toast('error', e.message || 'Unable to suspend partner.'));
+  const handleSuspend = async (h: Hospital) => {
+    await manageHealthPartner(h.id, 'suspend');
+    toast('success', `${h.name} has been suspended.`);
   };
 
-  const handleResume = (h: Hospital) => {
-    void manageHealthPartner(h.id, 'restore').then(() => toast('success', `${h.name} has been resumed.`)).catch((e) => toast('error', e.message || 'Unable to restore partner.'));
+  const handleResume = async (h: Hospital) => {
+    await manageHealthPartner(h.id, 'restore');
+    toast('success', `${h.name} has been resumed.`);
   };
 
-  const handleDelete = (h: Hospital) => {
-    void manageHealthPartner(h.id, 'delete').then(() => toast('success', `${h.name} has been archived.`)).catch((e) => toast('error', e.message || 'Unable to archive partner.'));
+  const handleDelete = async (h: Hospital) => {
+    await manageHealthPartner(h.id, 'delete');
+    toast('success', `${h.name} has been archived.`);
   };
 
   return (
@@ -71,85 +84,101 @@ export function HealthPartnersPage() {
         title="Health Partners"
         description="Manage registered hospital partners and their operational status."
         breadcrumbs={[{ label: 'Super Admin' }, { label: 'Health Partners' }]}
-        actions={<Link to="/admin/hospitals/new" className="btn-primary"><Plus size={16} /> Add Health Partner</Link>}
+        actions={<Button asChild><Link to="/admin/hospitals/new"><Plus /> Add Health Partner</Link></Button>}
       />
-      {pageError && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">Unable to load partners: {pageError}</p>}
+      {pageError && partnerRecords.length > 0 && <p className="mb-6 rounded-xl border border-danger-surface bg-danger-surface p-4 text-sm text-danger" role="alert">Unable to load partners: {pageError}</p>}
 
-      <Card className="mb-4">
-        <div className="p-4 flex flex-col sm:flex-row gap-3">
+      <Card className="mb-6">
+        <CardContent className="grid gap-4 p-6 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_12rem]">
           <div className="relative flex-1">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-navy-300" />
-            <input
+            <Search className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <ShadcnInput
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="input pl-10"
+              className="pl-12"
               placeholder="Search by hospital name..."
+              aria-label="Search by hospital name"
             />
           </div>
-          <Select value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} className="sm:w-40">
-            <option value="">All Levels</option>
-            {[2, 3, 4, 5, 6].map((l) => <option key={l} value={l}>Level {l}</option>)}
+          <Select value={levelFilter || 'all'} onValueChange={(value) => setLevelFilter(value === 'all' ? '' : value)}>
+            <SelectTrigger aria-label="Filter by hospital level" className="w-full"><SelectValue placeholder="All Levels" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Levels</SelectItem>
+              {[2, 3, 4, 5, 6].map((level) => <SelectItem key={level} value={String(level)}>Level {level}</SelectItem>)}
+            </SelectContent>
           </Select>
-          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="sm:w-40">
-            <option value="">All Statuses</option>
-            <option value="active">Active</option>
-            <option value="suspended">Suspended</option>
+          <Select value={statusFilter || 'all'} onValueChange={(value) => setStatusFilter(value === 'all' ? '' : value)}>
+            <SelectTrigger aria-label="Filter by partner status" className="w-full"><SelectValue placeholder="All Statuses" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Statuses</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="suspended">Suspended</SelectItem>
+            </SelectContent>
           </Select>
-        </div>
+        </CardContent>
       </Card>
 
       <Card>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-navy-50">
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3 cursor-pointer" onClick={() => handleSort('name')}>Hospital Name</th>
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3 cursor-pointer" onClick={() => handleSort('level')}>Level</th>
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3">Location</th>
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3 cursor-pointer" onClick={() => handleSort('max_bed_capacity')}>Max Beds</th>
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3 cursor-pointer" onClick={() => handleSort('available_beds')}>Available</th>
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3">Status</th>
-                <th className="text-left text-xs font-semibold text-navy-400 uppercase px-4 py-3 cursor-pointer" onClick={() => handleSort('registration_date')}>Registered</th>
-                <th className="text-right text-xs font-semibold text-navy-400 uppercase px-4 py-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
+        {partnersLoading ? (
+          <CardContent className="space-y-4 p-6">
+            {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-12 w-full" />)}
+          </CardContent>
+        ) : pageError && partnerRecords.length === 0 ? (
+          <ErrorState message={pageError} onRetry={() => window.location.reload()} />
+        ) : hospitals.length === 0 ? (
+          <EmptyState
+            title={search || levelFilter || statusFilter ? 'No matching Health Partners.' : 'No Health Partners yet.'}
+            message={search || levelFilter || statusFilter ? 'Try adjusting your search or filters.' : 'Add a Health Partner to get started.'}
+            action={!search && !levelFilter && !statusFilter ? <Button asChild><Link to="/admin/hospitals/new"><Plus /> Add Health Partner</Link></Button> : undefined}
+          />
+        ) : (
+          <Table className="min-w-[960px]">
+            <TableHeader>
+              <TableRow className="bg-secondary hover:bg-secondary">
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Button variant="ghost" size="xs" onClick={() => handleSort('name')}>Hospital Name</Button></TableHead>
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Button variant="ghost" size="xs" onClick={() => handleSort('level')}>Level</Button></TableHead>
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Location</TableHead>
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Button variant="ghost" size="xs" onClick={() => handleSort('max_bed_capacity')}>Max Beds</Button></TableHead>
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Button variant="ghost" size="xs" onClick={() => handleSort('available_beds')}>Available</Button></TableHead>
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</TableHead>
+                <TableHead className="h-12 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Button variant="ghost" size="xs" onClick={() => handleSort('registration_date')}>Registered</Button></TableHead>
+                <TableHead className="h-12 px-4 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {hospitals.map((h) => (
-                <tr key={h.id} className="border-b border-navy-50/50 hover:bg-navy-50/30 transition-colors">
-                  <td className="px-4 py-3 text-sm font-medium text-navy-800">{h.name}</td>
-                  <td className="px-4 py-3 text-sm text-navy-600">Level {h.level}</td>
-                  <td className="px-4 py-3 text-sm text-navy-600">{h.location}</td>
-                  <td className="px-4 py-3 text-sm text-navy-600">{h.max_bed_capacity}</td>
-                  <td className="px-4 py-3 text-sm text-navy-600">{h.available_beds}</td>
-                  <td className="px-4 py-3"><StatusBadge status={h.partner_status} /></td>
-                  <td className="px-4 py-3 text-sm text-navy-400">{new Date(h.registration_date).toLocaleDateString()}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => navigate(`/admin/hospitals/${h.id}`)} className="p-1.5 rounded text-navy-500 hover:bg-navy-50" title="View"><Eye size={16} /></button>
-                      <button onClick={() => navigate(`/admin/hospitals/${h.id}/edit`)} className="p-1.5 rounded text-navy-500 hover:bg-navy-50" title="Edit"><Pencil size={16} /></button>
+                <TableRow key={h.id}>
+                  <TableCell className="px-4 py-4 font-semibold">{h.name}</TableCell>
+                  <TableCell className="px-4 py-4">Level {h.level}</TableCell>
+                  <TableCell className="max-w-56 truncate px-4 py-4">{h.location}</TableCell>
+                  <TableCell className="px-4 py-4 tabular-nums">{h.max_bed_capacity}</TableCell>
+                  <TableCell className="px-4 py-4 tabular-nums">{h.available_beds}</TableCell>
+                  <TableCell className="px-4 py-4"><StatusBadge status={h.partner_status} /></TableCell>
+                  <TableCell className="px-4 py-4 text-muted-foreground">{new Date(h.registration_date).toLocaleDateString()}</TableCell>
+                  <TableCell className="px-4 py-4">
+                    <div className="flex items-center justify-end gap-2">
+                      <Button variant="ghost" size="icon-xs" onClick={() => navigate(`/admin/hospitals/${h.id}`)} aria-label={`View ${h.name}`}><Eye /></Button>
+                      <Button variant="ghost" size="icon-xs" onClick={() => navigate(`/admin/hospitals/${h.id}/edit`)} aria-label={`Edit ${h.name}`}><Pencil /></Button>
                       {h.partner_status === 'active' ? (
-                        <button onClick={() => setConfirmSuspend(h)} className="p-1.5 rounded text-amber-600 hover:bg-amber-50" title="Suspend"><Ban size={16} /></button>
+                        <Button variant="ghost" size="icon-xs" className="text-warning" onClick={() => setConfirmSuspend(h)} aria-label={`Suspend ${h.name}`}><Ban /></Button>
                       ) : (
-                        <button onClick={() => setConfirmResume(h)} className="p-1.5 rounded text-green-600 hover:bg-green-50" title="Resume"><RotateCcw size={16} /></button>
+                        <Button variant="ghost" size="icon-xs" className="text-success" onClick={() => setConfirmResume(h)} aria-label={`Resume ${h.name}`}><RotateCcw /></Button>
                       )}
-                      <button onClick={() => setConfirmDelete(h)} className="p-1.5 rounded text-red-500 hover:bg-red-50" title="Delete"><Trash2 size={16} /></button>
+                      <Button variant="ghost" size="icon-xs" className="text-danger" onClick={() => setConfirmDelete(h)} aria-label={`Archive ${h.name}`}><Trash2 /></Button>
                     </div>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-              {hospitals.length === 0 && (
-                <tr><td colSpan={8} className="text-center py-12 text-sm text-navy-400">{partnersLoading ? 'Loading Health Partners…' : pageError ? 'Health Partners are unavailable.' : 'No health partners found.'}</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        )}
       </Card>
 
       <ConfirmDialog
         open={!!confirmSuspend}
         onClose={() => setConfirmSuspend(null)}
-        onConfirm={() => confirmSuspend && handleSuspend(confirmSuspend)}
+        onConfirm={async () => { if (confirmSuspend) await handleSuspend(confirmSuspend); }}
         title="Suspend Health Partner"
         message={`Are you sure you want to suspend ${confirmSuspend?.name}? The hospital will lose access to the platform.`}
         confirmLabel="Suspend"
@@ -157,7 +186,7 @@ export function HealthPartnersPage() {
       <ConfirmDialog
         open={!!confirmResume}
         onClose={() => setConfirmResume(null)}
-        onConfirm={() => confirmResume && handleResume(confirmResume)}
+        onConfirm={async () => { if (confirmResume) await handleResume(confirmResume); }}
         title="Resume Health Partner"
         message={`Are you sure you want to resume ${confirmResume?.name}? The hospital will regain platform access.`}
         confirmLabel="Resume"
@@ -166,7 +195,7 @@ export function HealthPartnersPage() {
       <ConfirmDialog
         open={!!confirmDelete}
         onClose={() => setConfirmDelete(null)}
-        onConfirm={() => confirmDelete && handleDelete(confirmDelete)}
+        onConfirm={async () => { if (confirmDelete) await handleDelete(confirmDelete); }}
         title="Delete Health Partner"
         message={`Archive ${confirmDelete?.name}? Its history will remain preserved, while its administrator access is suspended.`}
         confirmLabel="Archive"
@@ -227,7 +256,7 @@ export function AddHealthPartnerPage() {
     } catch (error) { toast('error', error instanceof Error ? error.message : 'Unable to register partner.'); }
   };
 
-  if (inviteEmail) return <div><PageHeader title="Health Partner Created" breadcrumbs={[{ label: 'Super Admin' }, { label: 'Health Partners', href: '/admin/hospitals' }, { label: createdPartnerName }]} /><Card className="max-w-2xl p-6 space-y-4"><h2 className="text-lg font-semibold text-navy-900">Administrator invitation recorded</h2><p className="text-sm text-navy-600">The partner is ready for the invited administrator to register with email and password. No password or reset link is created in the browser.</p><p className="rounded-lg bg-navy-50 p-3 text-sm font-medium text-navy-800">{inviteEmail}</p><p className="text-xs text-amber-700">Ask this person to choose Health Partner during registration and select {createdPartnerName}. Their account will remain pending until you approve it.</p><Button onClick={() => navigate('/admin/hospitals')}>Back to Health Partners</Button></Card></div>;
+  if (inviteEmail) return <div><PageHeader title="Health Partner Created" breadcrumbs={[{ label: 'Super Admin' }, { label: 'Health Partners', href: '/admin/hospitals' }, { label: createdPartnerName }]} /><Card className="gap-6 p-6"><h2 className="text-lg font-semibold">Administrator invitation recorded</h2><p className="text-sm leading-5 text-muted-foreground">The partner is ready for the invited administrator to register with email and password. No password or reset link is created in the browser.</p><p className="rounded-xl bg-secondary p-4 text-sm font-medium">{inviteEmail}</p><p className="text-sm leading-5 text-warning">Ask this person to choose Health Partner during registration and select {createdPartnerName}. Their account will remain pending until you approve it.</p><Button onClick={() => navigate('/admin/hospitals')}>Back to Health Partners</Button></Card></div>;
 
   return (
     <div>
@@ -236,35 +265,71 @@ export function AddHealthPartnerPage() {
         description="Register a new hospital as a health partner on the platform."
         breadcrumbs={[{ label: 'Super Admin' }, { label: 'Health Partners', href: '/admin/hospitals' }, { label: 'Add New' }]}
       />
-      <Card className="max-w-2xl">
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+      <Card>
+        <form onSubmit={handleSubmit} className="space-y-6 p-6">
           <Input label="Hospital Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} error={errors.name} placeholder="e.g. Kenyatta National Hospital" />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Select label="Hospital Level" value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })} error={errors.level}>
-              <option value="">Select level</option>
-              {[2, 3, 4, 5, 6].map((l) => <option key={l} value={l}>Level {l}</option>)}
-            </Select>
+            <div className="space-y-2">
+              <label className="label" htmlFor="hospital-level">Hospital Level</label>
+              <Select value={form.level} onValueChange={(value) => setForm({ ...form, level: value })}>
+                <SelectTrigger id="hospital-level" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{[2, 3, 4, 5, 6].map((level) => <SelectItem key={level} value={String(level)}>Level {level}</SelectItem>)}</SelectContent>
+              </Select>
+              {errors.level && <p className="text-xs text-danger" role="alert">{errors.level}</p>}
+            </div>
             <Input label="Maximum Bed Capacity" type="number" value={form.max_bed_capacity} onChange={(e) => setForm({ ...form, max_bed_capacity: e.target.value })} error={errors.max_bed_capacity} placeholder="e.g. 200" />
           </div>
           <div>
-            <label className="label">Health Partner location <span className="text-red-500">*</span></label>
+            <label className="label">Health Partner location <span className="text-danger">*</span></label>
             <LocationMap
               value={location}
               onChange={setLocation}
-              heightClass="h-[300px]"
+              heightClass="h-64"
               selectionLabel="Health Partner location"
               selectionHint="Search for the hospital, select a result, then tap the map or drag the pin to adjust its exact location."
               showMapErrors
               showGeocoderAttribution
             />
-            {errors.location && <p className="mt-1 text-xs text-red-600" role="alert">{errors.location}</p>}
-            {location && <p className="mt-2 text-xs text-navy-500">Selected location: <span className="font-medium text-navy-700">{location.address || 'Map pin selected'}</span> · {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</p>}
+            {errors.location && <p className="mt-2 text-xs text-danger" role="alert">{errors.location}</p>}
+            {location && <p className="mt-3 text-xs text-muted-foreground">Selected location: <span className="font-medium text-foreground">{location.address || 'Map pin selected'}</span> · {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</p>}
           </div>
-          <div className="pt-4 border-t border-navy-50">
-            <p className="text-sm font-semibold text-navy-800 mb-3">Health Partner Administrator <span className="text-red-500">*</span></p>
-            <div className="flex gap-4 mb-3"><label className="flex items-center gap-2 text-sm"><input type="radio" checked={form.admin_mode === 'existing'} onChange={() => setForm({ ...form, admin_mode: 'existing' })} /> Select approved account</label><label className="flex items-center gap-2 text-sm"><input type="radio" checked={form.admin_mode === 'invite'} onChange={() => setForm({ ...form, admin_mode: 'invite' })} /> Invite new administrator</label></div>
-            {form.admin_mode === 'existing' ? <><label className="label">Approved, unassigned Health Partner account</label><select className="input" value={form.admin_id} onChange={(e) => setForm({ ...form, admin_id: e.target.value })} required><option value="">Select an administrator</option>{eligibleAdmins.map((u) => <option key={u.id} value={u.id}>{u.full_name} · {u.email}</option>)}</select>{errors.admin_id && <p className="text-xs text-red-600">{errors.admin_id}</p>}</> : <div className="space-y-3"><Input label="Administrator name" value={form.admin_name} onChange={(e) => setForm({ ...form, admin_name: e.target.value })} error={errors.admin_name} /><Input label="Administrator email" type="email" value={form.admin_email} onChange={(e) => setForm({ ...form, admin_email: e.target.value })} error={errors.admin_email} /><Input label="Administrator phone" value={form.admin_phone} onChange={(e) => setForm({ ...form, admin_phone: e.target.value })} error={errors.admin_phone} /><p className="text-xs text-navy-500">An invitation will be recorded for this email. The person must create their own password during registration, then wait for Super Admin approval.</p></div>}
-            {loadError && <p className="text-xs text-red-600">Unable to load users: {loadError}</p>}
+          <div className="space-y-4 border-t border-border pt-6">
+            <p className="text-sm font-semibold">Health Partner Administrator <span className="text-danger">*</span></p>
+            <RadioGroup
+              value={form.admin_mode}
+              onValueChange={(value) => setForm({ ...form, admin_mode: value as 'existing' | 'invite' })}
+              className="grid gap-3 sm:grid-cols-2"
+            >
+              <label htmlFor="admin-mode-existing" className="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-border bg-background px-4 py-4">
+                <RadioGroupItem id="admin-mode-existing" value="existing" />
+                <span className="text-sm font-medium">Select approved account</span>
+              </label>
+              <label htmlFor="admin-mode-invite" className="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-border bg-background px-4 py-4">
+                <RadioGroupItem id="admin-mode-invite" value="invite" />
+                <span className="text-sm font-medium">Invite new administrator</span>
+              </label>
+            </RadioGroup>
+            {form.admin_mode === 'existing' ? (
+              <div className="space-y-2">
+                <label className="label" htmlFor="admin-account">Approved, unassigned Health Partner account</label>
+                <Select value={form.admin_id || 'none'} onValueChange={(value) => setForm({ ...form, admin_id: value === 'none' ? '' : value })}>
+                  <SelectTrigger id="admin-account" className="w-full"><SelectValue placeholder="Select an administrator" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Select an administrator</SelectItem>
+                    {eligibleAdmins.map((person) => <SelectItem key={person.id} value={person.id}>{person.full_name} · {person.email}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                {errors.admin_id && <p className="text-xs text-danger" role="alert">{errors.admin_id}</p>}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <Input label="Administrator name" value={form.admin_name} onChange={(e) => setForm({ ...form, admin_name: e.target.value })} error={errors.admin_name} />
+                <Input label="Administrator email" type="email" value={form.admin_email} onChange={(e) => setForm({ ...form, admin_email: e.target.value })} error={errors.admin_email} />
+                <Input label="Administrator phone" value={form.admin_phone} onChange={(e) => setForm({ ...form, admin_phone: e.target.value })} error={errors.admin_phone} />
+                <p className="text-xs leading-4 text-muted-foreground">An invitation will be recorded for this email. The person must create their own password during registration, then wait for Super Admin approval.</p>
+              </div>
+            )}
+            {loadError && <p className="text-sm text-danger" role="alert">Unable to load users: {loadError}</p>}
           </div>
           <div className="flex items-center justify-end gap-3 pt-4">
             <Button variant="secondary" onClick={() => navigate('/admin/hospitals')}>Cancel</Button>

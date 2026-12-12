@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react';
+import { Badge as ShadcnBadge } from '@/components/ui/primitives/badge';
 
 type BadgeVariant =
   | 'default'
@@ -20,12 +21,12 @@ interface BadgeProps {
 }
 
 const variantClasses: Record<BadgeVariant, string> = {
-  default: 'bg-navy-50 text-navy-700',
-  success: 'bg-green-100 text-green-700',
-  warning: 'bg-amber-100 text-amber-700',
-  danger: 'bg-red-100 text-red-700',
-  info: 'bg-blue-100 text-blue-700',
-  neutral: 'bg-gray-100 text-gray-600',
+  default: 'bg-secondary text-secondary-foreground',
+  success: 'bg-success-surface text-success',
+  warning: 'bg-warning-surface text-warning',
+  danger: 'bg-danger-surface text-danger',
+  info: 'bg-info-surface text-info',
+  neutral: 'bg-secondary text-muted-foreground',
   'triage-red': 'bg-triage-red-light text-triage-red',
   'triage-orange': 'bg-triage-orange-light text-triage-orange',
   'triage-yellow': 'bg-triage-yellow-light text-triage-yellow',
@@ -35,9 +36,9 @@ const variantClasses: Record<BadgeVariant, string> = {
 
 export function Badge({ variant = 'default', children, className = '' }: BadgeProps) {
   return (
-    <span className={`badge ${variantClasses[variant]} ${className}`}>
+    <ShadcnBadge variant="outline" className={`border-transparent ${variantClasses[variant]} ${className}`}>
       {children}
-    </span>
+    </ShadcnBadge>
   );
 }
 
@@ -63,6 +64,6 @@ export function StatusBadge({ status }: { status: string }) {
     hospital_confirmed: 'info',
     new: 'default',
   };
-  const label = status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const label = status.replace(/_/g, ' ').replace(/\b\w/g, (character) => character.toUpperCase());
   return <Badge variant={statusMap[status] || 'neutral'}>{label}</Badge>;
 }

@@ -12,7 +12,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db } from '../../firebaseConfig.js';
-import type { EmergencyCase, Hospital, PatientVitals, CaseStatus, TimelineEvent } from '@/types';
+import type { EmergencyCase, ExternalFacility, Hospital, PatientVitals, CaseStatus, TimelineEvent } from '@/types';
 import { matchHospitals } from '@/services/hospitalMatching';
 import { caseStatusLabels, getDispatchStatusOptions } from '@/data/dispatchConstants';
 
@@ -91,10 +91,13 @@ export function subscribeEmergencyCase(caseId: string, onData: (emergencyCase: E
   return onSnapshot(doc(db, CASES, caseId), (snapshot) => onData(snapshot.exists() ? caseFromDocument(snapshot.id, snapshot.data()) : null), onError);
 }
 
-export async function startDispatch(data: Partial<EmergencyCase>, hospitalId: string, dispatcher: { uid: string; name: string }, requestId: string): Promise<string> {
+export type DispatchDestination =
+  | { type: 'health_partner'; hospitalId: string }
+  | { type: 'external'; facility: ExternalFacility };
+
+export async function startDispatch(data: Partial<EmergencyCase>, destination: DispatchDestination, dispatcher: { uid: string; name: string }, requestId: string): Promise<string> {
   if (!Number.isFinite(data.patient_latitude) || !Number.isFinite(data.patient_longitude)) throw new Error('A valid patient location is required to start this trip.');
   const caseRef = doc(db, CASES, requestId);
-  const hospitalRef = doc(db, HOSPITALS, hospitalId);
   const now = new Date().toISOString();
   await runTransaction(db, async (transaction) => {
     const existingCase = await transaction.get(caseRef);
@@ -102,20 +105,38 @@ export async function startDispatch(data: Partial<EmergencyCase>, hospitalId: st
       if (existingCase.data().dispatcher_uid === dispatcher.uid) return;
       throw new Error('This emergency request could not be confirmed. Please start a new request.');
     }
-    const hospitalSnapshot = await transaction.get(hospitalRef);
-    if (!hospitalSnapshot.exists()) throw new Error('The selected hospital is no longer available.');
-    const hospital = hospitalFromDocument(hospitalSnapshot.id, hospitalSnapshot.data());
-    if (hospital.partner_status !== 'active') throw new Error('The selected hospital is no longer active.');
-    if (!hospital.admin_id) throw new Error('This hospital is not connected to an approved receiving team yet. Choose another hospital or contact support.');
-    const hospitalAdmin = await transaction.get(doc(db, 'users', hospital.admin_id));
-    if (!hospitalAdmin.exists() || hospitalAdmin.data().role !== 'healthpartner' || hospitalAdmin.data().status !== 'approved' || hospitalAdmin.data().hospital_id !== hospital.id) throw new Error('The receiving team for this hospital could not be verified. Choose another hospital or contact support.');
-    const suitable = matchHospitals([hospital], data.patient_latitude ?? 0, data.patient_longitude ?? 0, data.triage_category || 'yellow_amber', data.required_services || [])[0]?.is_suitable;
-    if (!suitable) throw new Error('The selected hospital no longer meets the recorded suitability checks.');
+    let hospital: Hospital | null = null;
+    let hospitalAdminId: string | undefined;
+    if (destination.type === 'health_partner') {
+      const hospitalSnapshot = await transaction.get(doc(db, HOSPITALS, destination.hospitalId));
+      if (!hospitalSnapshot.exists()) throw new Error('The selected hospital is no longer available.');
+      hospital = hospitalFromDocument(hospitalSnapshot.id, hospitalSnapshot.data());
+      if (hospital.partner_status !== 'active') throw new Error('The selected hospital is no longer active.');
+      if (!hospital.admin_id) throw new Error('This hospital is not connected to an approved receiving team yet. Choose another hospital or contact support.');
+      const hospitalAdmin = await transaction.get(doc(db, 'users', hospital.admin_id));
+      if (!hospitalAdmin.exists() || hospitalAdmin.data().role !== 'healthpartner' || hospitalAdmin.data().status !== 'approved' || hospitalAdmin.data().hospital_id !== hospital.id) throw new Error('The receiving team for this hospital could not be verified. Choose another hospital or contact support.');
+      const suitable = matchHospitals([hospital], data.patient_latitude ?? 0, data.patient_longitude ?? 0, data.triage_category || 'yellow_amber', data.required_services || [])[0]?.is_suitable;
+      if (!suitable) throw new Error('The selected hospital no longer meets the recorded suitability checks.');
+      hospitalAdminId = hospital.admin_id;
+    } else if (destination.type === 'external') {
+      const facility = destination.facility;
+      if (facility.source !== 'openstreetmap' || !facility.id || !facility.name || !facility.category
+        || !Number.isFinite(facility.latitude) || !Number.isFinite(facility.longitude)) {
+        throw new Error('The selected external facility has incomplete location details. Refresh nearby facilities and choose again.');
+      }
+    } else {
+      throw new Error('Choose a valid destination before starting this trip.');
+    }
+    const destinationName = hospital?.name || (destination.type === 'external' ? destination.facility.name : '');
+    const partnerDestination = hospital ? { assigned_hospital_id: hospital.id } : {};
+    const externalDestination = destination.type === 'external'
+      ? { external_destination: stripUndefined(destination.facility) }
+      : {};
     const caseReference = `RL-${new Date().toISOString().slice(0, 10).split('-').join('')}-${caseRef.id.slice(-6).toUpperCase()}`;
     const initialTimeline = Array.isArray(data.timeline) ? stripUndefined(data.timeline) : [];
     const timeline: TimelineEvent[] = [
       ...initialTimeline,
-      { id: `event-${caseRef.id}-hospital`, event: 'Hospital Confirmed', timestamp: now, description: `${hospital.name} selected for this case.`, actor_uid: dispatcher.uid },
+      { id: `event-${caseRef.id}-hospital`, event: hospital ? 'Hospital Confirmed' : 'External Facility Selected', timestamp: now, description: `${destinationName} selected for this case.`, actor_uid: dispatcher.uid },
       { id: `event-${caseRef.id}-dispatch`, event: 'Dispatched', timestamp: now, description: 'Trip started toward the selected hospital.', actor_uid: dispatcher.uid },
     ];
     const record = {
@@ -124,7 +145,8 @@ export async function startDispatch(data: Partial<EmergencyCase>, hospitalId: st
       case_reference: caseReference,
       dispatcher_name: data.dispatcher_name || dispatcher.name,
       dispatcher_uid: dispatcher.uid,
-      assigned_hospital_id: hospital.id,
+      ...partnerDestination,
+      ...externalDestination,
       status: 'dispatched' as CaseStatus,
       call_received_time: data.call_received_time || now,
       triage_timestamp: data.triage_timestamp || now,
@@ -133,10 +155,10 @@ export async function startDispatch(data: Partial<EmergencyCase>, hospitalId: st
       timeline,
     };
     transaction.set(caseRef, record);
-    transaction.set(doc(collection(db, 'activityLogs')), { actor_uid: dispatcher.uid, user: dispatcher.name, role: 'paramedic', action: 'Emergency Registered', affected_id: caseRef.id, description: `Registered ${caseReference} for ${hospital.name}.`, status: 'success', timestamp: serverTimestamp() });
+    transaction.set(doc(collection(db, 'activityLogs')), { actor_uid: dispatcher.uid, user: dispatcher.name, role: 'paramedic', action: 'Emergency Registered', affected_id: caseRef.id, description: `Registered ${caseReference} for ${destinationName}.`, status: 'success', timestamp: serverTimestamp() });
     const recipients = [
       { uid: dispatcher.uid, role: 'paramedic', title: 'Emergency trip started', message: `Trip ${caseReference} is underway.` },
-      ...(hospital.admin_id ? [{ uid: String(hospital.admin_id), role: 'healthpartner', title: 'New emergency incoming', message: `${caseReference} is on the way to ${hospital.name}.` }] : []),
+      ...(hospitalAdminId ? [{ uid: hospitalAdminId, role: 'healthpartner', title: 'New emergency incoming', message: `${caseReference} is on the way to ${destinationName}.` }] : []),
     ];
     for (const recipient of recipients) {
       const notificationRef = doc(db, 'notifications', `${caseRef.id}_${recipient.uid}_registered`);

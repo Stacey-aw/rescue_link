@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Building2, Check, ChevronLeft, ChevronRight, HeartPulse, MapPin, Stethoscope } from 'lucide-react';
+import PhoneInput from 'react-phone-number-input';
+import 'react-phone-number-input/style.css';
+import { isValidPhoneNumber } from 'react-phone-number-input';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardBody } from '@/components/ui/Card';
 import { Input, Textarea } from '@/components/ui/Input';
@@ -8,6 +11,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import type { PatientLocation } from '@/components/dispatch/LocationMap';
 import { HospitalMatchList } from '@/components/dispatch/HospitalMatchList';
+import { NearbyFacilitiesPanel } from '@/components/dispatch/NearbyFacilitiesPanel';
 import { TriagePrioritySelector } from '@/components/dispatch/TriagePrioritySelector';
 import { priorityToTriageCategory, type EmergencyPriority } from '@/data/triagePriority';
 import { useToast } from '@/components/ui/Toast';
@@ -17,9 +21,9 @@ import { startDispatch } from '@/services/dispatchFirestore';
 import { useDispatchHospitals } from '@/hooks/useDispatchData';
 import { DispatchDataState } from '@/components/dispatch/DispatchDataState';
 import { triageCategories } from '@/data/dispatchConstants';
-import type { EmergencyCase, HospitalMatch, PatientVitals } from '@/types';
+import type { EmergencyCase, ExternalFacility, HospitalMatch, PatientVitals } from '@/types';
 import { CLINICAL_WARNING_SOURCE, validateVitals } from '@/services/vitals';
-import { estimateArrivalMinutes, formatDistance, getDrivingRoute, type RoadRoute } from '@/services/roadRouting';
+import { formatDistance, formatDuration, getDrivingRoute, type RoadRoute } from '@/services/roadRouting';
 import { extractVitals } from '@/services/vitals';
 import { VoiceVitalsRecorder } from '@/components/dispatch/VoiceVitalsRecorder';
 
@@ -54,6 +58,7 @@ export function NewEmergencyCasePage() {
     additional_notes: '',
     unknown_caller: false,
   });
+  const [nextOfKin, setNextOfKin] = useState({ name: '', phone: '' });
   const [vitals, setVitals] = useState<PatientVitals>({
     temperature: undefined,
     temperature_unit: '°C',
@@ -72,6 +77,8 @@ export function NewEmergencyCasePage() {
   const [requiredServices, setRequiredServices] = useState<string[]>([]);
   const [location, setLocation] = useState<PatientLocation | null>(null);
   const [selectedHospitalId, setSelectedHospitalId] = useState<string | null>(null);
+  const [selectedExternalFacility, setSelectedExternalFacility] = useState<ExternalFacility | null>(null);
+  const [hospitalTab, setHospitalTab] = useState<'partners' | 'nearby'>('partners');
   const [roadRoute, setRoadRoute] = useState<RoadRoute | null>(null);
   const [routeError, setRouteError] = useState('');
   const [routeLoading, setRouteLoading] = useState(false);
@@ -90,19 +97,27 @@ export function NewEmergencyCasePage() {
   }, [hospitals.data, location, triageCategory, requiredServices]);
   const selectedMatch = matches.find((match) => match.hospital.id === selectedHospitalId);
   const selectedHospital = selectedMatch?.hospital;
+  const selectedDestination = useMemo(() => selectedHospital
+    ? { id: selectedHospital.id, label: selectedHospital.name, location: selectedHospital.location, latitude: selectedHospital.latitude, longitude: selectedHospital.longitude, isPartner: true }
+    : selectedExternalFacility
+      ? { id: selectedExternalFacility.id, label: selectedExternalFacility.name, location: selectedExternalFacility.address || selectedExternalFacility.category, latitude: selectedExternalFacility.latitude, longitude: selectedExternalFacility.longitude, isPartner: false }
+      : null, [selectedHospital, selectedExternalFacility]);
   const bloodPressureParsed = parseBloodPressure(bloodPressure);
   const bloodPressureError = bloodPressure.trim() !== '' && !bloodPressureParsed
     ? 'Use systolic/diastolic format, for example 120/80.'
     : '';
+  const nextOfKinPhoneError = nextOfKin.phone && !isValidPhoneNumber(nextOfKin.phone) ? 'Enter a valid phone number, including its country code.' : '';
   const vitalsValidation = validateVitals({ ...vitals, blood_pressure_systolic: bloodPressureParsed?.systolic, blood_pressure_diastolic: bloodPressureParsed?.diastolic });
   const vitalsWarningSignature = JSON.stringify([vitals.temperature, vitals.oxygen_saturation, bloodPressureParsed?.systolic, bloodPressureParsed?.diastolic]);
 
   const canProceed = () => {
-    if (step === 1) return callInfo.emergency_description.trim().length > 0 && !bloodPressureError && vitalsValidation.errors.length === 0 && (!vitalsValidation.warnings.length || warningsConfirmedFor === vitalsWarningSignature);
+    if (step === 1) return callInfo.emergency_description.trim().length > 0 && !bloodPressureError && !nextOfKinPhoneError && vitalsValidation.errors.length === 0 && (!vitalsValidation.warnings.length || warningsConfirmedFor === vitalsWarningSignature);
     if (step === 2) return priority !== null;
     if (step === 3) return !!location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude);
-    if (step === 4) return !hospitals.loading && !hospitals.error && !!selectedMatch?.is_suitable;
-    return !hospitals.loading && !hospitals.error && !!selectedMatch?.is_suitable;
+    if (step === 4) return selectedExternalFacility !== null
+      || (!hospitals.loading && !hospitals.error && !!selectedMatch?.is_suitable);
+    return !!selectedDestination && (selectedExternalFacility !== null
+      || (!hospitals.loading && !hospitals.error && !!selectedMatch?.is_suitable));
   };
 
   const toggleRequiredService = (service: string) => {
@@ -115,12 +130,19 @@ export function NewEmergencyCasePage() {
   const updateLocation = (next: PatientLocation) => {
     if (location && (location.latitude !== next.latitude || location.longitude !== next.longitude)) {
       setSelectedHospitalId(null);
+      setSelectedExternalFacility(null);
     }
     setLocation(next);
   };
 
   const selectHospital = (match: HospitalMatch) => {
     setSelectedHospitalId(match.hospital.id);
+    setSelectedExternalFacility(null);
+  };
+
+  const selectExternalFacility = (facility: ExternalFacility) => {
+    setSelectedHospitalId(null);
+    setSelectedExternalFacility(facility);
   };
 
   const applyVoiceText = (text: string) => {
@@ -139,18 +161,21 @@ export function NewEmergencyCasePage() {
   };
 
   useEffect(() => {
-    if (step !== 5 || !selectedHospital || !location) return;
+    if (step !== 5 || !selectedDestination || !location) return;
     let active = true;
     setRoadRoute(null); setRouteError(''); setRouteLoading(true);
-    void getDrivingRoute(location, { latitude: selectedHospital.latitude, longitude: selectedHospital.longitude })
+    void getDrivingRoute(location, { latitude: selectedDestination.latitude, longitude: selectedDestination.longitude })
       .then((route) => { if (active) setRoadRoute(route); })
       .catch((error: unknown) => { if (active) setRouteError(error instanceof Error ? error.message : 'The road route could not be loaded.'); })
       .finally(() => { if (active) setRouteLoading(false); });
     return () => { active = false; };
-  }, [step, selectedHospital, location]);
+  }, [step, selectedDestination, location]);
 
   const startTrip = async () => {
-    if (!user || !location || !priority || !triage || !selectedMatch?.is_suitable || !selectedHospital || vitalsValidation.errors.length || (vitalsValidation.warnings.length && warningsConfirmedFor !== vitalsWarningSignature)) return;
+    if (!user || !location || !priority || !triage || !selectedDestination
+      || (!selectedExternalFacility && !selectedMatch?.is_suitable)
+      || nextOfKinPhoneError || vitalsValidation.errors.length
+      || (vitalsValidation.warnings.length && warningsConfirmedFor !== vitalsWarningSignature)) return;
     setIsSaving(true);
     try {
       const now = new Date().toISOString();
@@ -159,6 +184,8 @@ export function NewEmergencyCasePage() {
         dispatcher_name: user.full_name,
         caller_name: callInfo.unknown_caller ? undefined : callInfo.caller_name || undefined,
         caller_phone: callInfo.unknown_caller ? undefined : callInfo.caller_phone || undefined,
+        next_of_kin_name: nextOfKin.name.trim() || undefined,
+        next_of_kin_phone: nextOfKin.phone || undefined,
         emergency_description: callInfo.emergency_description.trim(),
         number_of_patients: Number(callInfo.number_of_patients) || 1,
         additional_notes: callInfo.additional_notes || undefined,
@@ -180,7 +207,17 @@ export function NewEmergencyCasePage() {
         status: 'new',
         timeline: [{ id: `t-${Date.now()}`, event: 'Case Created', timestamp: now, description: 'Emergency case registered by paramedic.' }],
       };
-      await startDispatch({ ...caseData, route_distance_km: roadRoute ? roadRoute.distanceMeters / 1000 : undefined, estimated_arrival_minutes: roadRoute ? estimateArrivalMinutes(roadRoute.distanceMeters) ?? undefined : undefined }, selectedHospital.id, { uid: user.id, name: user.full_name }, dispatchRequestId.current);
+      const destination = selectedExternalFacility
+        ? { type: 'external' as const, facility: selectedExternalFacility }
+        : selectedHospital
+          ? { type: 'health_partner' as const, hospitalId: selectedHospital.id }
+          : null;
+      if (!destination) throw new Error('Choose a destination before starting this trip.');
+      await startDispatch({
+        ...caseData,
+        route_distance_km: roadRoute ? roadRoute.distanceMeters / 1000 : undefined,
+        estimated_arrival_minutes: roadRoute ? Math.ceil(roadRoute.durationSeconds / 60) : undefined,
+      }, destination, { uid: user.id, name: user.full_name }, dispatchRequestId.current);
       toast('success', 'Trip started successfully.');
       navigate('/dispatch/active');
     } catch (cause) {
@@ -277,6 +314,38 @@ export function NewEmergencyCasePage() {
                   <Textarea label="Additional case notes" value={callInfo.additional_notes} onChange={(event) => setCallInfo({ ...callInfo, additional_notes: event.target.value })} rows={2} />
                 </div>
               </details>
+              <fieldset className="rounded-lg border border-navy-100 px-3 py-2.5">
+                <legend className="px-1 text-sm font-semibold text-navy-800">Next of Kin <span className="font-normal text-navy-500">(optional)</span></legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    label="Next-of-Kin Name"
+                    value={nextOfKin.name}
+                    maxLength={120}
+                    onChange={(event) => setNextOfKin({ ...nextOfKin, name: event.target.value })}
+                    autoComplete="name"
+                  />
+                  <div>
+                    <label className="label" htmlFor="next-of-kin-phone">Next-of-Kin Phone Number</label>
+                    <PhoneInput
+                      defaultCountry="KE"
+                      international
+                      countryCallingCodeEditable={false}
+                      value={nextOfKin.phone || undefined}
+                      onChange={(phone) => setNextOfKin({ ...nextOfKin, phone: phone || '' })}
+                      className="registration-phone"
+                      numberInputProps={{
+                        id: 'next-of-kin-phone',
+                        name: 'next_of_kin_phone',
+                        className: 'input PhoneInputInput',
+                        autoComplete: 'tel',
+                        'aria-label': 'Next-of-Kin Phone Number',
+                        'aria-invalid': Boolean(nextOfKinPhoneError),
+                      }}
+                    />
+                    {nextOfKinPhoneError && <p className="mt-1 text-xs text-red-600" role="alert">{nextOfKinPhoneError}</p>}
+                  </div>
+                </div>
+              </fieldset>
             </section>
           )}
 
@@ -328,19 +397,36 @@ export function NewEmergencyCasePage() {
             <section className="space-y-4" aria-labelledby="hospital-step-title">
               <div>
                 <h2 id="hospital-step-title" className="text-lg font-semibold text-navy-950">Hospital matching</h2>
-                <p className="mt-1 text-sm text-navy-500">Compare registered hospitals and explicitly select a suitable destination.</p>
+                <p className="mt-1 text-sm text-navy-500">Review the nearest suitable Health Partners or explore nearby external facilities. You make the final destination choice.</p>
               </div>
-              {hospitals.loading || hospitals.error ? <DispatchDataState loading={hospitals.loading} error={hospitals.error} retry={hospitals.retry} /> : hospitals.data.filter((hospital) => hospital.partner_status === 'active').length === 0 ? <DispatchDataState loading={false} error={null} retry={hospitals.retry} empty="No active hospitals are available in Firestore yet." /> : <HospitalMatchList matches={matches} selectedHospitalId={selectedHospitalId} onSelect={selectHospital} requiredServices={requiredServices} />}
+              <div role="tablist" aria-label="Facility source" className="flex border-b border-navy-100">
+                <button type="button" role="tab" aria-selected={hospitalTab === 'partners'} onClick={() => setHospitalTab('partners')} className={`border-b-2 px-4 py-2.5 text-sm font-semibold ${hospitalTab === 'partners' ? 'border-accent text-accent' : 'border-transparent text-navy-500'}`}>Health Partners</button>
+                <button type="button" role="tab" aria-selected={hospitalTab === 'nearby'} onClick={() => setHospitalTab('nearby')} className={`border-b-2 px-4 py-2.5 text-sm font-semibold ${hospitalTab === 'nearby' ? 'border-accent text-accent' : 'border-transparent text-navy-500'}`}>Nearby Facilities</button>
+              </div>
+              {hospitalTab === 'partners' ? (
+                hospitals.loading
+                  ? <p className="rounded-lg bg-navy-50 p-4 text-sm text-navy-600" role="status">Loading registered Health Partners…</p>
+                  : hospitals.error
+                    ? <div className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900" role="alert">{hospitals.error}<Button className="ml-3" size="sm" variant="secondary" onClick={hospitals.retry}>Retry</Button></div>
+                    : <HospitalMatchList matches={matches} selectedHospitalId={selectedHospitalId} onSelect={selectHospital} requiredServices={requiredServices} />
+              ) : location ? (
+                <NearbyFacilitiesPanel
+                  location={location}
+                  hospitals={hospitals.data}
+                  selectedFacilityId={selectedExternalFacility?.id || null}
+                  onSelect={selectExternalFacility}
+                />
+              ) : <p className="text-sm text-amber-800" role="status">Select the patient’s incident location first.</p>}
               {selectedMatch && !selectedMatch.is_suitable && <p className="text-sm text-red-700" role="status">This hospital does not meet all recorded availability and suitability checks.</p>}
-              <p className="rounded-lg bg-navy-50/70 p-3 text-xs text-navy-600">The percentage is an equal-weight comparison score based only on the displayed factors. It is not a probability of treatment success or survival. Distance is straight-line distance; no road travel time is available.</p>
+              {hospitalTab === 'partners' && <p className="rounded-lg bg-navy-50/70 p-3 text-xs text-navy-600">Suitable registered partners are ordered by straight-line distance. The recorded suitability score is a comparison aid, not a probability of treatment success. Current services and bed counts are sourced from partner records; confirm acceptance directly.</p>}
             </section>
           )}
 
-          {step === 5 && selectedMatch && selectedHospital && location && (
+          {step === 5 && selectedDestination && location && (
             <section className="space-y-5" aria-labelledby="start-trip-title">
               <div>
                 <h2 id="start-trip-title" className="text-lg font-semibold text-navy-950">Confirm and start trip</h2>
-                <p className="mt-1 text-sm text-navy-500">Review the road route and hospital destination, then start the trip.</p>
+                <p className="mt-1 text-sm text-navy-500">Review the road route and selected destination, then start the trip.</p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-lg border border-navy-100 p-3">
@@ -349,16 +435,17 @@ export function NewEmergencyCasePage() {
                   <p className="font-mono text-xs text-navy-500">{location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</p>
                 </div>
                 <div className="rounded-lg border border-navy-100 p-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-navy-500">Hospital destination</p>
-                  <p className="mt-1 text-sm font-semibold text-navy-900">{selectedHospital.name} · Level {selectedHospital.level}</p>
-                  <p className="text-xs text-navy-500">{selectedHospital.location}</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-navy-500">{selectedDestination.isPartner ? 'Health Partner destination' : 'External destination'}</p>
+                  <p className="mt-1 text-sm font-semibold text-navy-900">{selectedDestination.label}{selectedHospital ? ` · Level ${selectedHospital.level}` : ''}</p>
+                  <p className="text-xs text-navy-500">{selectedDestination.location}</p>
+                  {!selectedDestination.isPartner && <p className="mt-1 text-xs font-medium text-amber-800">Not a Rescue Link Health Partner. Availability and emergency acceptance are not verified.</p>}
                 </div>
               </div>
               <Suspense fallback={<div className="h-[300px] animate-pulse rounded-xl border border-navy-100 bg-navy-50" role="status">Loading map…</div>}>
                 <LocationMap
                   value={location}
                   onChange={updateLocation}
-                  destination={{ latitude: selectedHospital.latitude, longitude: selectedHospital.longitude, label: selectedHospital.name }}
+                  destination={{ latitude: selectedDestination.latitude, longitude: selectedDestination.longitude, label: selectedDestination.label }}
                   route={roadRoute}
                   selectionEnabled={false}
                   heightClass="h-[300px]"
@@ -366,16 +453,17 @@ export function NewEmergencyCasePage() {
               </Suspense>
               {routeLoading && <p className="text-sm text-navy-600" role="status">Calculating driving route…</p>}
               {routeError && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="status">The road distance and estimated arrival time are unavailable right now. You can still review the pickup and hospital.</p>}
-              {roadRoute && <div className="grid grid-cols-2 gap-3 sm:max-w-md"><div className="rounded-lg bg-blue-50 p-3"><p className="text-xs text-blue-800">Road distance</p><p className="mt-1 text-lg font-semibold text-blue-950">{formatDistance(roadRoute.distanceMeters)}</p></div><div className="rounded-lg bg-blue-50 p-3"><p className="text-xs text-blue-800">Estimated arrival</p><p className="mt-1 text-lg font-semibold text-blue-950">{estimateArrivalMinutes(roadRoute.distanceMeters)} min</p></div></div>}
+              {roadRoute && <div className="grid grid-cols-2 gap-3 sm:max-w-md"><div className="rounded-lg bg-blue-50 p-3"><p className="text-xs text-blue-800">Road distance</p><p className="mt-1 text-lg font-semibold text-blue-950">{formatDistance(roadRoute.distanceMeters)}</p></div><div className="rounded-lg bg-blue-50 p-3"><p className="text-xs text-blue-800">Estimated road time</p><p className="mt-1 text-lg font-semibold text-blue-950">{formatDuration(roadRoute.durationSeconds)}</p></div></div>}
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="rounded-lg bg-navy-50/60 p-3">
                   <p className="text-xs text-navy-500">Incident summary</p>
                   <p className="mt-1 text-sm font-medium text-navy-900">{callInfo.emergency_description}</p>
                   <p className="mt-2 text-xs text-navy-600">{callInfo.number_of_patients} patient{callInfo.number_of_patients === '1' ? '' : 's'} · Caller: {callInfo.unknown_caller ? 'Unknown' : callInfo.caller_name || 'Not provided'}{!callInfo.unknown_caller && callInfo.caller_phone ? ` · ${callInfo.caller_phone}` : ''}</p>
+                  {(nextOfKin.name || nextOfKin.phone) && <p className="mt-1 text-xs text-navy-600">Next of Kin: {nextOfKin.name || 'Name not provided'}{nextOfKin.phone ? ` · ${nextOfKin.phone}` : ''}</p>}
                   {callInfo.additional_notes && <p className="mt-1 text-xs text-navy-600">{callInfo.additional_notes}</p>}
                 </div>
                 <div className="rounded-lg bg-navy-50/60 p-3"><p className="text-xs text-navy-500">Priority</p><p className="mt-1 text-sm font-medium text-navy-900">{priority} · {triage?.label}</p>{triageNotes && <p className="mt-1 text-xs text-navy-600">{triageNotes}</p>}</div>
-                <div className="rounded-lg bg-navy-50/60 p-3"><p className="text-xs text-navy-500">Suitability score</p><p className="mt-1 text-sm font-medium text-navy-900">{selectedMatch.match_percentage}% · {selectedMatch.distance_km} km straight-line</p></div>
+                <div className="rounded-lg bg-navy-50/60 p-3"><p className="text-xs text-navy-500">{selectedMatch ? 'Recorded suitability' : 'Destination information'}</p><p className="mt-1 text-sm font-medium text-navy-900">{selectedMatch ? `${selectedMatch.match_percentage}% · ${selectedMatch.distance_km} km straight-line` : 'External listing; clinical suitability, services, availability, and acceptance are not verified.'}</p></div>
               </div>
               <div className="flex flex-wrap gap-2" aria-label="Selected case information">
                 {requiredServices.map((service) => <Badge key={service}>{service}</Badge>)}

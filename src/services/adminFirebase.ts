@@ -1,6 +1,6 @@
 import {
   collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query, where,
-  runTransaction, serverTimestamp, writeBatch, type DocumentData, type QueryDocumentSnapshot,
+  runTransaction, serverTimestamp, updateDoc, writeBatch, type DocumentData, type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { auth, db } from '../../firebaseConfig.js';
 import type { ActivityLog, Hospital, User } from '@/types';
@@ -39,6 +39,55 @@ export function subscribePartnerDirectory(next: (data: PartnerDirectoryEntry[]) 
 }
 export function subscribeActivity(next: (data: ActivityLog[]) => void, error: (e: Error) => void): Unsubscribe {
   return onSnapshot(query(collection(db, 'activityLogs'), orderBy('timestamp', 'desc')), (s) => next(s.docs.map((d) => activityFrom(d.id, d.data()))), error);
+}
+export function subscribeAdminActivityReadAt(uid: string, next: (timestamp: string) => void, error: (e: Error) => void): Unsubscribe {
+  if (auth.currentUser?.uid !== uid) {
+    error(new Error('Sign in with a Super Admin account.'));
+    return () => undefined;
+  }
+  return onSnapshot(doc(db, 'users', uid), (snapshot) => {
+    if (!snapshot.exists()) {
+      error(new Error('Super Admin profile not found.'));
+      return;
+    }
+    const readAt = snapshot.data().activity_read_at;
+    next(readAt ? iso(readAt) : '');
+  }, error);
+}
+export async function markAdminActivityRead() {
+  const actor = await getAdminActor();
+  await updateDoc(doc(db, 'users', actor.id), { activity_read_at: serverTimestamp() });
+}
+export async function deleteActivityLogs(ids: string[], scope: 'selected' | 'all') {
+  const actor = await getAdminActor();
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) throw new Error('Select at least one activity log to delete.');
+
+  let deletedCount = 0;
+  for (let index = 0; index < uniqueIds.length; index += 499) {
+    const batchIds = uniqueIds.slice(index, index + 499);
+    const batch = writeBatch(db);
+    const auditRef = doc(collection(db, 'activityLogs'));
+    batchIds.forEach((id) => batch.delete(doc(db, 'activityLogs', id)));
+    batch.set(auditRef, adminLog(
+      actor,
+      'Activity Logs Deleted',
+      auditRef.id,
+      `${batchIds.length} activity log entries were deleted (${scope}).`,
+      'warning',
+    ));
+    try {
+      await batch.commit();
+      deletedCount += batchIds.length;
+    } catch (error) {
+      if (deletedCount > 0) {
+        const detail = error instanceof Error ? error.message : 'Unknown error.';
+        throw new Error(`${deletedCount} entries were deleted before the next batch failed: ${detail}`);
+      }
+      throw error;
+    }
+  }
+  return deletedCount;
 }
 export function subscribeCases(next: (data: { id: string; status: string }[]) => void, error: (e: Error) => void): Unsubscribe {
   return onSnapshot(collection(db, 'emergencyCases'), (s) => next(s.docs.map((d) => ({ id: d.id, status: String(d.data().status || '') }))), error);

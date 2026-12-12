@@ -147,6 +147,9 @@ service cloud.firestore {
       allow list: if superadmin();
       allow create: if validUserCreate(uid);
       allow update: if validSuperadminUserUpdate(uid)
+        || (signedIn() && request.auth.uid == uid && superadmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activity_read_at'])
+          && request.resource.data.activity_read_at == request.time)
         || (signedIn() && request.auth.uid == uid && approved()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['last_login'])
           && request.resource.data.last_login == request.time);
@@ -156,7 +159,9 @@ service cloud.firestore {
     match /activityLogs/{logId} {
       allow read: if superadmin() || (partnerUser() && resource.data.affected_id == profile().hospital_id && partnerOwnsHospital(resource.data.affected_id));
       allow create: if validAdminLog() || validHospitalLog() || validParamedicLog() || validEmergencyCreatedLog() || applicationLogForNewUser() || approvedUserLoginLog();
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if superadmin()
+        && (!resource.data.keys().hasAny(['action']) || resource.data.action != 'Activity Logs Deleted');
     }
 
     match /partnerDirectory/{hospitalId} {
@@ -197,9 +202,15 @@ service cloud.firestore {
       allow read: if superadmin() || ownsCase(caseId)
         || partnerOwnsHospital(resource.data.assigned_hospital_id);
       allow create: if paramedic() && request.resource.data.dispatcher_uid == request.auth.uid
-        && request.resource.data.assigned_hospital_id is string
-        && partnerStatusActive(request.resource.data.assigned_hospital_id)
-        && hasApprovedHospitalTeam(request.resource.data.assigned_hospital_id);
+        && validOptionalNextOfKin()
+        && ((request.resource.data.keys().hasAll(['assigned_hospital_id'])
+              && !request.resource.data.keys().hasAny(['external_destination'])
+              && request.resource.data.assigned_hospital_id is string
+              && partnerStatusActive(request.resource.data.assigned_hospital_id)
+              && hasApprovedHospitalTeam(request.resource.data.assigned_hospital_id))
+          || (!request.resource.data.keys().hasAny(['assigned_hospital_id'])
+              && request.resource.data.keys().hasAny(['external_destination'])
+              && validExternalDestination()));
       allow update: if ownsCase(caseId)
         && request.resource.data.dispatcher_uid == resource.data.dispatcher_uid
         && validCaseTransition(resource.data.status, request.resource.data.status)
@@ -221,6 +232,25 @@ service cloud.firestore {
         && get(userPath(get(hospitalPath(hospitalId)).data.admin_id)).data.role == 'healthpartner'
         && get(userPath(get(hospitalPath(hospitalId)).data.admin_id)).data.status == 'approved'
         && get(userPath(get(hospitalPath(hospitalId)).data.admin_id)).data.hospital_id == hospitalId;
+    }
+    function validExternalDestination() {
+      let destination = request.resource.data.external_destination;
+      return destination is map
+        && destination.keys().hasOnly(['id', 'name', 'category', 'latitude', 'longitude', 'address', 'source'])
+        && destination.keys().hasAll(['id', 'name', 'category', 'latitude', 'longitude', 'source'])
+        && destination.id is string && destination.id.matches('^(node|way|relation)/[0-9]+$')
+        && destination.name is string && destination.name.size() > 0 && destination.name.size() <= 200
+        && destination.category is string && destination.category.size() > 0 && destination.category.size() <= 80
+        && destination.latitude is number && destination.latitude >= -90 && destination.latitude <= 90
+        && destination.longitude is number && destination.longitude >= -180 && destination.longitude <= 180
+        && destination.source == 'openstreetmap'
+        && (!destination.keys().hasAny(['address']) || destination.address is string && destination.address.size() <= 300);
+    }
+    function validOptionalNextOfKin() {
+      return (!request.resource.data.keys().hasAny(['next_of_kin_name'])
+          || request.resource.data.next_of_kin_name is string && request.resource.data.next_of_kin_name.size() <= 120)
+        && (!request.resource.data.keys().hasAny(['next_of_kin_phone'])
+          || request.resource.data.next_of_kin_phone is string && request.resource.data.next_of_kin_phone.matches('^\\+[1-9][0-9]{6,14}$'));
     }
     function validCaseTransition(from, to) {
       return from == to

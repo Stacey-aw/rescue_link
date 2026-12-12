@@ -19,6 +19,12 @@ export interface PatientLocation {
   accuracy: string;
 }
 
+export interface FacilityMapMarker extends MapPoint {
+  id: string;
+  category: string;
+  detail?: string;
+}
+
 interface LocationMapProps {
   value: PatientLocation | null;
   onChange: (location: PatientLocation) => void;
@@ -31,6 +37,8 @@ interface LocationMapProps {
   selectionHint?: string;
   showMapErrors?: boolean;
   showGeocoderAttribution?: boolean;
+  facilityMarkers?: FacilityMapMarker[];
+  onFacilityMarkerClick?: (id: string) => void;
 }
 
 interface SearchResult {
@@ -57,8 +65,8 @@ function popupContent(title: string, detail: string) {
   return content;
 }
 
-function markerIcon(kind: 'patient' | 'hospital') {
-  const color = kind === 'patient' ? '#DC2626' : '#122056';
+function markerIcon(kind: 'patient' | 'hospital' | 'facility') {
+  const color = kind === 'patient' ? '#DC2626' : kind === 'facility' ? '#7C3AED' : '#122056';
   return L.divIcon({
     className: '',
     html: `<span style="display:block;width:24px;height:24px;border:3px solid white;border-radius:50% 50% 50% 0;background:${color};transform:rotate(-45deg);box-shadow:0 1px 5px #0008"></span>`,
@@ -67,13 +75,15 @@ function markerIcon(kind: 'patient' | 'hospital') {
   });
 }
 
-export function LocationMap({ value, onChange, destination, heightClass = 'h-[360px]', selectionEnabled = true, selectionLabel = 'Patient pickup location', selectionHint = 'Choose a search result, tap the map, or drag the patient pin to refine the pickup point.', showMapErrors = false, showGeocoderAttribution = false, route, currentPosition }: LocationMapProps) {
+export function LocationMap({ value, onChange, destination, heightClass = 'h-[360px]', selectionEnabled = true, selectionLabel = 'Patient pickup location', selectionHint = 'Choose a search result, tap the map, or drag the patient pin to refine the pickup point.', showMapErrors = false, showGeocoderAttribution = false, route, currentPosition, facilityMarkers = [], onFacilityMarkerClick }: LocationMapProps) {
   const mapNode = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const patientMarkerRef = useRef<L.Marker | null>(null);
   const destinationMarkerRef = useRef<L.Marker | null>(null);
   const routeLineRef = useRef<L.Polyline | null>(null);
   const currentMarkerRef = useRef<L.CircleMarker | null>(null);
+  const facilityMarkersRef = useRef(new Map<string, L.Marker>());
+  const onFacilityMarkerClickRef = useRef(onFacilityMarkerClick);
   const boundsKeyRef = useRef('');
   const onChangeRef = useRef(onChange);
   const valueRef = useRef(value);
@@ -88,6 +98,7 @@ export function LocationMap({ value, onChange, destination, heightClass = 'h-[36
 
   useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
   useEffect(() => { valueRef.current = value; }, [value]);
+  useEffect(() => { onFacilityMarkerClickRef.current = onFacilityMarkerClick; }, [onFacilityMarkerClick]);
 
   useEffect(() => () => {
     if (reverseTimer.current) window.clearTimeout(reverseTimer.current);
@@ -171,6 +182,7 @@ export function LocationMap({ value, onChange, destination, heightClass = 'h-[36
       destinationMarkerRef.current = null;
       routeLineRef.current = null;
       currentMarkerRef.current = null;
+      facilityMarkersRef.current.clear();
       boundsKeyRef.current = '';
     };
   }, [selectPoint, selectionEnabled]);
@@ -207,7 +219,7 @@ export function LocationMap({ value, onChange, destination, heightClass = 'h-[36
       } else {
         destinationMarkerRef.current.setLatLng([destination.latitude, destination.longitude]);
       }
-      destinationMarkerRef.current.bindPopup(popupContent('Hospital', destination.label));
+      destinationMarkerRef.current.bindPopup(popupContent('Destination', destination.label));
     } else if (destinationMarkerRef.current) {
       destinationMarkerRef.current.remove();
       destinationMarkerRef.current = null;
@@ -233,7 +245,25 @@ export function LocationMap({ value, onChange, destination, heightClass = 'h-[36
       marker.setLatLng([currentPosition.latitude, currentPosition.longitude]);
       marker.bindPopup(popupContent('Your location', `${currentPosition.latitude.toFixed(5)}, ${currentPosition.longitude.toFixed(5)}`));
     } else if (currentMarkerRef.current) { currentMarkerRef.current.remove(); currentMarkerRef.current = null; }
-  }, [mapReady, value, destination, selectionEnabled, selectionLabel, selectPoint, route, currentPosition]);
+    const activeFacilityIds = new Set(facilityMarkers.map((facility) => facility.id));
+    for (const [id, marker] of facilityMarkersRef.current) {
+      if (!activeFacilityIds.has(id)) {
+        marker.remove();
+        facilityMarkersRef.current.delete(id);
+      }
+    }
+    for (const facility of facilityMarkers) {
+      let marker = facilityMarkersRef.current.get(facility.id);
+      if (!marker) {
+        marker = L.marker([facility.latitude, facility.longitude], { icon: markerIcon('facility'), title: facility.label }).addTo(map);
+        marker.on('click', () => onFacilityMarkerClickRef.current?.(facility.id));
+        facilityMarkersRef.current.set(facility.id, marker);
+      } else {
+        marker.setLatLng([facility.latitude, facility.longitude]);
+      }
+      marker.bindPopup(popupContent(facility.label, [facility.category, facility.detail].filter(Boolean).join(' · ')));
+    }
+  }, [mapReady, value, destination, selectionEnabled, selectionLabel, selectPoint, route, currentPosition, facilityMarkers]);
 
   const searchPlaces = async () => {
     const text = query.trim();

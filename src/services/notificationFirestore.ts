@@ -13,7 +13,9 @@ export async function markNotificationRead(id: string) {
 export async function markAllNotificationsRead(items: Notification[]) {
   if (!auth.currentUser) throw new Error('Sign in again to continue.');
   const unread = items.filter((item) => !item.read);
-  const batch = writeBatch(db);
-  unread.forEach((item) => batch.update(doc(db, 'notifications', item.id), { read: true }));
-  if (unread.length) await batch.commit();
+  for (let index = 0; index < unread.length; index += 499) {
+    const batch = writeBatch(db);
+    unread.slice(index, index + 499).forEach((item) => batch.update(doc(db, 'notifications', item.id), { read: true }));
+    await batch.commit();
+  }
 }
