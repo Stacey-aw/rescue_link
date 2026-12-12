@@ -32,6 +32,18 @@ const categoryLabels: Record<string, string> = {
   healthcare_dentist: 'Dental clinic',
 };
 
+const fallbackOverpassUrls = ['https://overpass.kumi.systems/api/interpreter'];
+const requestTimeoutMs = 8000;
+const cacheDurationMs = 5 * 60 * 1000;
+const facilitiesCache = new Map<string, { facilities: ExternalFacility[]; expiresAt: number }>();
+
+class OverpassRequestError extends Error {
+  constructor(message: string, readonly retryable: boolean) {
+    super(message);
+    this.name = 'OverpassRequestError';
+  }
+}
+
 function categoryFor(tags: Record<string, string>): string {
   const amenity = tags.amenity?.toLowerCase();
   const healthcare = tags.healthcare?.toLowerCase();
@@ -48,39 +60,9 @@ function addressFor(tags: Record<string, string>): string | undefined {
   return address || undefined;
 }
 
-export async function discoverHealthcareFacilities(
-  latitude: number,
-  longitude: number,
-  radiusMeters = 8000,
-  signal?: AbortSignal,
-): Promise<ExternalFacility[]> {
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-    throw new Error('A valid incident location is required to search nearby facilities.');
-  }
-  const radius = Math.max(1000, Math.min(15000, Math.round(radiusMeters)));
-  const around = `(around:${radius},${latitude},${longitude})`;
-  const query = `[out:json][timeout:25];(nwr${around}["amenity"~"^(hospital|clinic|doctors|pharmacy|dentist)$"];nwr${around}["healthcare"~"^(hospital|clinic|doctor|pharmacy|centre|center|dentist|health_centre|health_center)$"];);out center tags;`;
-  const { overpassUrl } = await getMapProviderConfig();
-  const url = new URL(overpassUrl);
-  url.searchParams.set('data', query);
-  const response = await fetch(url, { signal });
-  if (!response.ok) {
-    throw new Error(response.status === 429 || response.status === 504
-      ? 'Nearby facility search is busy. Wait briefly and try again.'
-      : `Nearby facility search failed (HTTP ${response.status}). Try again later.`);
-  }
-  let payload: OverpassResponse;
-  try {
-    payload = await response.json() as OverpassResponse;
-  } catch {
-    throw new Error('Nearby facility search returned unreadable data. Try again later.');
-  }
-  if (!Array.isArray(payload.elements)) {
-    throw new Error('Nearby facility search returned an unexpected response. Try again later.');
-  }
-
+function facilitiesFrom(payload: OverpassResponse): ExternalFacility[] {
   const facilities = new Map<string, ExternalFacility>();
-  for (const element of payload.elements) {
+  for (const element of payload.elements || []) {
     const tags = element.tags;
     const lat = element.lat ?? element.center?.lat;
     const lon = element.lon ?? element.center?.lon;
@@ -99,4 +81,99 @@ export async function discoverHealthcareFacilities(
     });
   }
   return Array.from(facilities.values());
+}
+
+async function fetchFacilities(endpoint: string, query: string, signal?: AbortSignal): Promise<ExternalFacility[]> {
+  if (signal?.aborted) throw new Error('Nearby facility search was cancelled.');
+
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw new OverpassRequestError('The nearby facility service URL is invalid.', true);
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, requestTimeoutMs);
+  const abortRequest = () => controller.abort();
+  signal?.addEventListener('abort', abortRequest, { once: true });
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      body: new URLSearchParams({ data: query }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+      throw new OverpassRequestError(`Nearby facility service returned HTTP ${response.status}.`, retryable);
+    }
+
+    let payload: OverpassResponse;
+    try {
+      payload = await response.json() as OverpassResponse;
+    } catch {
+      throw new OverpassRequestError('Nearby facility service returned unreadable data.', true);
+    }
+    if (!Array.isArray(payload.elements)) {
+      throw new OverpassRequestError('Nearby facility service returned an unexpected response.', true);
+    }
+    return facilitiesFrom(payload);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (error instanceof OverpassRequestError) throw error;
+    throw new OverpassRequestError(
+      timedOut ? 'Nearby facility search timed out.' : 'Nearby facility service could not be reached.',
+      true,
+    );
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', abortRequest);
+  }
+}
+
+export async function discoverHealthcareFacilities(
+  latitude: number,
+  longitude: number,
+  radiusMeters = 8000,
+  signal?: AbortSignal,
+  forceRefresh = false,
+): Promise<ExternalFacility[]> {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new Error('A valid incident location is required to search nearby facilities.');
+  }
+  const radius = Math.max(1000, Math.min(15000, Math.round(radiusMeters)));
+  const cacheKey = `${latitude.toFixed(5)},${longitude.toFixed(5)}:${radius}`;
+  if (signal?.aborted) throw new Error('Nearby facility search was cancelled.');
+  if (!forceRefresh) {
+    const cached = facilitiesCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.facilities;
+    if (cached) facilitiesCache.delete(cacheKey);
+  }
+
+  const around = `(around:${radius},${latitude},${longitude})`;
+  const query = `[out:json][timeout:8];(nwr${around}["amenity"~"^(hospital|clinic|doctors|pharmacy|dentist)$"];nwr${around}["healthcare"~"^(hospital|clinic|doctor|pharmacy|centre|center|dentist|health_centre|health_center)$"];);out center tags;`;
+  const { overpassUrl } = await getMapProviderConfig();
+  const endpoints = [...new Set([overpassUrl, ...fallbackOverpassUrls])];
+  let lastError: Error | undefined;
+  for (const endpoint of endpoints) {
+    try {
+      const facilities = await fetchFacilities(endpoint, query, signal);
+      if (facilitiesCache.size >= 24) {
+        const oldestKey = facilitiesCache.keys().next();
+        if (!oldestKey.done) facilitiesCache.delete(oldestKey.value);
+      }
+      facilitiesCache.set(cacheKey, { facilities, expiresAt: Date.now() + cacheDurationMs });
+      return facilities;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (error instanceof OverpassRequestError && !error.retryable) throw error;
+      lastError = error instanceof Error ? error : new Error('Unknown nearby facility search failure.');
+    }
+  }
+  throw new Error(`Nearby facility search is temporarily unavailable. ${lastError?.message || 'Try again shortly.'}`);
 }

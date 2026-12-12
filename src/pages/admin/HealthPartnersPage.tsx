@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Search, Plus, Eye, Pencil, Ban, RotateCcw, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState, ErrorState } from '@/components/ui/Feedback';
@@ -84,8 +84,10 @@ export function HealthPartnersPage() {
         title="Health Partners"
         description="Manage registered hospital partners and their operational status."
         breadcrumbs={[{ label: 'Super Admin' }, { label: 'Health Partners' }]}
-        actions={<Button asChild><Link to="/admin/hospitals/new"><Plus /> Add Health Partner</Link></Button>}
       />
+      {/*
+      <Button asChild><Link to="/admin/hospitals/new"><Plus /> Add Health Partner</Link></Button>
+      */}
       {pageError && partnerRecords.length > 0 && <p className="mb-6 rounded-xl border border-danger-surface bg-danger-surface p-4 text-sm text-danger" role="alert">Unable to load partners: {pageError}</p>}
 
       <Card className="mb-6">
@@ -127,11 +129,15 @@ export function HealthPartnersPage() {
         ) : pageError && partnerRecords.length === 0 ? (
           <ErrorState message={pageError} onRetry={() => window.location.reload()} />
         ) : hospitals.length === 0 ? (
-          <EmptyState
-            title={search || levelFilter || statusFilter ? 'No matching Health Partners.' : 'No Health Partners yet.'}
-            message={search || levelFilter || statusFilter ? 'Try adjusting your search or filters.' : 'Add a Health Partner to get started.'}
-            action={!search && !levelFilter && !statusFilter ? <Button asChild><Link to="/admin/hospitals/new"><Plus /> Add Health Partner</Link></Button> : undefined}
-          />
+          <>
+            <EmptyState
+              title={search || levelFilter || statusFilter ? 'No matching Health Partners.' : 'No Health Partners yet.'}
+              message={search || levelFilter || statusFilter ? 'Try adjusting your search or filters.' : 'Add a Health Partner to get started.'}
+            />
+            {/*
+            <Button asChild><Link to="/admin/hospitals/new"><Plus /> Add Health Partner</Link></Button>
+            */}
+          </>
         ) : (
           <Table className="min-w-[960px]">
             <TableHeader>

@@ -31,7 +31,9 @@ export function EmptyState({ title, message, action }: { title: string; message:
         src={homeIllustration}
         alt=""
         aria-hidden="true"
-        containerClassName="mb-6 w-full max-w-48 p-4"
+        variant="swell"
+        tone="auxiliary"
+        containerClassName="mb-6 w-full max-w-48"
       />
       <h3 className="text-base font-semibold leading-6">{title}</h3>
       <p className="mt-2 max-w-sm text-sm leading-5 text-muted-foreground">{message}</p>
@@ -57,7 +59,9 @@ export function ErrorState({
         src={errorsIllustration}
         alt=""
         aria-hidden="true"
-        containerClassName="mb-6 w-full max-w-48 p-4"
+        variant="petal"
+        tone="accent"
+        containerClassName="mb-6 w-full max-w-48"
       />
       <h3 className="text-[length:var(--type-h3-size)] font-semibold leading-[var(--type-h3-line)]">{title}</h3>
       <p className="mt-2 max-w-sm text-sm leading-5 text-muted-foreground">{description}</p>

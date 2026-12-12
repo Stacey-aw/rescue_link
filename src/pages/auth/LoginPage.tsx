@@ -50,6 +50,8 @@ export function LoginPage() {
             src={loginIllustration}
             alt=""
             aria-hidden="true"
+            variant="drift"
+            tone="accent"
             className="max-w-[85%]"
             containerClassName="w-full max-w-md"
           />
@@ -59,7 +61,7 @@ export function LoginPage() {
       <section className="flex items-center justify-center px-4 py-8 md:px-8 lg:px-16">
         <div className="w-full max-w-md">
           <div className="mx-auto mb-6 w-full max-w-48 md:hidden">
-            <PageIllustration src={loginIllustration} alt="" aria-hidden="true" containerClassName="p-3" />
+            <PageIllustration src={loginIllustration} alt="" aria-hidden="true" variant="drift" tone="accent" />
           </div>
           <div className="mb-8 flex justify-center md:hidden"><Logo size="sm" /></div>
           <h1 className="text-[length:var(--type-h1-size)] font-bold leading-[var(--type-h1-line)] tracking-tight">

@@ -78,7 +78,6 @@ export function NewEmergencyCasePage() {
   const [location, setLocation] = useState<PatientLocation | null>(null);
   const [selectedHospitalId, setSelectedHospitalId] = useState<string | null>(null);
   const [selectedExternalFacility, setSelectedExternalFacility] = useState<ExternalFacility | null>(null);
-  const [hospitalTab, setHospitalTab] = useState<'partners' | 'nearby'>('partners');
   const [roadRoute, setRoadRoute] = useState<RoadRoute | null>(null);
   const [routeError, setRouteError] = useState('');
   const [routeLoading, setRouteLoading] = useState(false);
@@ -397,19 +396,9 @@ export function NewEmergencyCasePage() {
             <section className="space-y-4" aria-labelledby="hospital-step-title">
               <div>
                 <h2 id="hospital-step-title" className="text-lg font-semibold text-navy-950">Hospital matching</h2>
-                <p className="mt-1 text-sm text-navy-500">Review the nearest suitable Health Partners or explore nearby external facilities. You make the final destination choice.</p>
+                <p className="mt-1 text-sm text-navy-500">Nearby facilities appear first, followed by registered Health Partners. You make the final destination choice.</p>
               </div>
-              <div role="tablist" aria-label="Facility source" className="flex border-b border-navy-100">
-                <button type="button" role="tab" aria-selected={hospitalTab === 'partners'} onClick={() => setHospitalTab('partners')} className={`border-b-2 px-4 py-2.5 text-sm font-semibold ${hospitalTab === 'partners' ? 'border-accent text-accent' : 'border-transparent text-navy-500'}`}>Health Partners</button>
-                <button type="button" role="tab" aria-selected={hospitalTab === 'nearby'} onClick={() => setHospitalTab('nearby')} className={`border-b-2 px-4 py-2.5 text-sm font-semibold ${hospitalTab === 'nearby' ? 'border-accent text-accent' : 'border-transparent text-navy-500'}`}>Nearby Facilities</button>
-              </div>
-              {hospitalTab === 'partners' ? (
-                hospitals.loading
-                  ? <p className="rounded-lg bg-navy-50 p-4 text-sm text-navy-600" role="status">Loading registered Health Partners…</p>
-                  : hospitals.error
-                    ? <div className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900" role="alert">{hospitals.error}<Button className="ml-3" size="sm" variant="secondary" onClick={hospitals.retry}>Retry</Button></div>
-                    : <HospitalMatchList matches={matches} selectedHospitalId={selectedHospitalId} onSelect={selectHospital} requiredServices={requiredServices} />
-              ) : location ? (
+              {location ? (
                 <NearbyFacilitiesPanel
                   location={location}
                   hospitals={hospitals.data}
@@ -417,8 +406,20 @@ export function NewEmergencyCasePage() {
                   onSelect={selectExternalFacility}
                 />
               ) : <p className="text-sm text-amber-800" role="status">Select the patient’s incident location first.</p>}
-              {selectedMatch && !selectedMatch.is_suitable && <p className="text-sm text-red-700" role="status">This hospital does not meet all recorded availability and suitability checks.</p>}
-              {hospitalTab === 'partners' && <p className="rounded-lg bg-navy-50/70 p-3 text-xs text-navy-600">Suitable registered partners are ordered by straight-line distance. The recorded suitability score is a comparison aid, not a probability of treatment success. Current services and bed counts are sourced from partner records; confirm acceptance directly.</p>}
+              <div className="space-y-4 border-t border-navy-100 pt-4" aria-labelledby="registered-partners-title">
+                <div>
+                  <h3 id="registered-partners-title" className="text-base font-semibold text-navy-950">Registered Health Partners</h3>
+                  <p className="mt-1 text-sm text-navy-500">Active partners are ordered by recorded suitability and distance.</p>
+                </div>
+                {hospitals.loading
+                  ? <p className="rounded-lg bg-navy-50 p-4 text-sm text-navy-600" role="status">Loading registered Health Partners…</p>
+                  : hospitals.error
+                    ? <div className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900" role="alert">{hospitals.error}<Button className="ml-3" size="sm" variant="secondary" onClick={hospitals.retry}>Retry</Button></div>
+                    : <HospitalMatchList matches={matches} selectedHospitalId={selectedHospitalId} onSelect={selectHospital} requiredServices={requiredServices} />
+                }
+                {selectedMatch && !selectedMatch.is_suitable && <p className="text-sm text-red-700" role="status">This hospital does not meet all recorded availability and suitability checks.</p>}
+                <p className="rounded-lg bg-navy-50/70 p-3 text-xs text-navy-600">The recorded suitability score is a comparison aid, not a probability of treatment success. Current services and bed counts are sourced from partner records; confirm acceptance directly.</p>
+              </div>
             </section>
           )}
 

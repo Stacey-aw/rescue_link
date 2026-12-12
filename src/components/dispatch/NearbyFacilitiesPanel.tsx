@@ -3,6 +3,7 @@ import { AlertTriangle, Building2, Loader2, MapPin, Search } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody } from '@/components/ui/Card';
+import { Skeleton } from '@/components/ui/primitives/skeleton';
 import { LocationMap, type FacilityMapMarker, type PatientLocation } from '@/components/dispatch/LocationMap';
 import { discoverHealthcareFacilities } from '@/services/healthcareFacilities';
 import { haversineDistance } from '@/services/hospitalMatching';
@@ -28,19 +29,27 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    void discoverHealthcareFacilities(location.latitude, location.longitude, radius, controller.signal)
-      .then(setFacilities)
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        setError(cause instanceof Error ? cause.message : 'Nearby facilities could not be loaded.');
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    const debounce = window.setTimeout(() => {
+      setShowAll(false);
+      setFacilities([]);
+      void discoverHealthcareFacilities(location.latitude, location.longitude, radius, controller.signal, refresh > 0)
+        .then(setFacilities)
+        .catch((cause: unknown) => {
+          if (controller.signal.aborted) return;
+          setError(cause instanceof Error ? cause.message : 'Nearby facilities could not be loaded.');
+        })
+        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }, 400);
+    return () => {
+      window.clearTimeout(debounce);
+      controller.abort();
+    };
   }, [location.latitude, location.longitude, radius, refresh]);
 
   const results = useMemo(() => facilities
@@ -59,6 +68,7 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
     category: facility.category,
     detail: 'Not a Rescue Link Health Partner',
   }));
+  const visibleResults = showAll ? results : results.slice(0, 2);
 
   return (
     <div className="space-y-4">
@@ -82,7 +92,57 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
         </Button>
       </div>
 
-      <p className="text-xs text-navy-500">Results are OpenStreetMap listings, not verified by Rescue Link. This search sends the selected incident coordinates to the public OpenStreetMap Overpass service. No availability, capacity, or emergency acceptance is provided.</p>
+      <p className="text-xs text-navy-500">Results are OpenStreetMap listings, not verified by Rescue Link. This search sends the selected incident coordinates to a public Overpass service and may retry through a fallback provider. No availability, capacity, or emergency acceptance is provided.</p>
+      <div className="space-y-3" aria-live="polite">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-sm font-semibold text-navy-900">Nearby facilities</h3>
+          {!loading && !error && <span className="text-xs text-navy-500">{results.length} found</span>}
+        </div>
+        {error ? (
+          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="alert">{error}</p>
+        ) : loading ? (
+          <div className="space-y-3" role="status" aria-label="Searching nearby facilities">
+            {Array.from({ length: 2 }, (_, index) => (
+              <Card key={index}><CardBody className="space-y-3">
+                <Skeleton className="h-5 w-2/3" />
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-10 w-36" />
+              </CardBody></Card>
+            ))}
+          </div>
+        ) : !results.length ? (
+          <Card><CardBody><p className="py-4 text-center text-sm text-navy-500">No external healthcare facilities matched this search. Try a wider radius or another search term.</p></CardBody></Card>
+        ) : (
+          <div className="space-y-3">
+            {visibleResults.map(({ facility, distance }) => {
+              const selected = selectedFacilityId === facility.id;
+              return (
+                <Card key={facility.id} className={selected ? 'border-accent ring-2 ring-accent/20' : ''}>
+                  <CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Building2 size={16} className="text-navy-500" />
+                        <h3 className="font-semibold text-navy-950">{facility.name}</h3>
+                        <Badge variant="neutral">{facility.category}</Badge>
+                      </div>
+                      <p className="mt-1 flex items-start gap-1.5 text-sm text-navy-500"><MapPin size={14} className="mt-0.5 shrink-0" />{facility.address || 'Address not listed'} · {distance < 1 ? `${Math.round(distance * 1000)} m` : `${distance.toFixed(1)} km`} straight-line</p>
+                      <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-amber-800"><AlertTriangle size={13} />Not a Rescue Link Health Partner</p>
+                    </div>
+                    <Button type="button" onClick={() => onSelect(facility)} variant={selected ? 'secondary' : 'primary'}>
+                      {selected ? 'Selected destination' : 'Select destination'}
+                    </Button>
+                  </CardBody>
+                </Card>
+              );
+            })}
+            {results.length > 2 && (
+              <Button type="button" variant="secondary" onClick={() => setShowAll((value) => !value)}>
+                {showAll ? 'Show fewer nearby facilities' : `View ${results.length - 2} more nearby facilities`}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
       <div className="relative overflow-hidden rounded-xl border border-navy-100">
         <LocationMap
           value={location}
@@ -96,34 +156,6 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
           heightClass="h-[280px]"
         />
         {loading && <div className="absolute left-3 top-3 rounded-lg bg-white/95 px-3 py-2 text-xs text-navy-700 shadow" role="status"><Loader2 size={14} className="mr-1.5 inline animate-spin" />Refreshing nearby facilities</div>}
-      </div>
-      {error && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="status">{error}</p>}
-
-      <div className="space-y-3">
-        {!loading && !error && !results.length && (
-          <Card><CardBody><p className="py-4 text-center text-sm text-navy-500">No external healthcare facilities matched this search. Try a wider radius or another search term.</p></CardBody></Card>
-        )}
-        {results.map(({ facility, distance }) => {
-          const selected = selectedFacilityId === facility.id;
-          return (
-            <Card key={facility.id} className={selected ? 'border-accent ring-2 ring-accent/20' : ''}>
-              <CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Building2 size={16} className="text-navy-500" />
-                    <h3 className="font-semibold text-navy-950">{facility.name}</h3>
-                    <Badge variant="neutral">{facility.category}</Badge>
-                  </div>
-                  <p className="mt-1 flex items-start gap-1.5 text-sm text-navy-500"><MapPin size={14} className="mt-0.5 shrink-0" />{facility.address || 'Address not listed'} · {distance < 1 ? `${Math.round(distance * 1000)} m` : `${distance.toFixed(1)} km`} straight-line</p>
-                  <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-amber-800"><AlertTriangle size={13} />Not a Rescue Link Health Partner</p>
-                </div>
-                <Button type="button" onClick={() => onSelect(facility)} variant={selected ? 'secondary' : 'primary'}>
-                  {selected ? 'Selected destination' : 'Select destination'}
-                </Button>
-              </CardBody>
-            </Card>
-          );
-        })}
       </div>
     </div>
   );
