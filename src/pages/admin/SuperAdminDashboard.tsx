@@ -403,7 +403,9 @@ export function SuperAdminDashboard() {
           </CardHeader>
           <CardContent className="p-0">
             {sourceLoading.users ? (
-             <></>
+              <div className="space-y-4 p-6">
+                {Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-12 w-full" />)}
+              </div>
             ) : sourceErrors.users ? (
               <p className="p-6 text-sm text-danger" role="alert">Pending approvals could not be loaded.</p>
             ) : pendingParamedics.length === 0 ? (

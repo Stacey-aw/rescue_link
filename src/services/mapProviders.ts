@@ -9,7 +9,7 @@ const defaults: MapProviderConfig = {
   tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   nominatimUrl: 'https://nominatim.openstreetmap.org',
   routingUrl: 'https://router.project-osrm.org',
-  overpassUrl: 'https://overpass-api.de/api/interpreter',
+  overpassUrl: 'https://overpass.private.coffee/api/interpreter',
 };
 
 let providerConfigRequest: Promise<MapProviderConfig> | undefined;

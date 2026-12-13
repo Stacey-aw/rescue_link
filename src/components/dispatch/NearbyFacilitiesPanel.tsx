@@ -29,14 +29,12 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError('');
     const debounce = window.setTimeout(() => {
-      setShowAll(false);
       setFacilities([]);
       void discoverHealthcareFacilities(location.latitude, location.longitude, radius, controller.signal, refresh > 0)
         .then(setFacilities)
@@ -68,7 +66,6 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
     category: facility.category,
     detail: 'Not a Rescue Link Health Partner',
   }));
-  const visibleResults = showAll ? results : results.slice(0, 2);
 
   return (
     <div className="space-y-4">
@@ -114,7 +111,7 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
           <Card><CardBody><p className="py-4 text-center text-sm text-navy-500">No external healthcare facilities matched this search. Try a wider radius or another search term.</p></CardBody></Card>
         ) : (
           <div className="space-y-3">
-            {visibleResults.map(({ facility, distance }) => {
+            {results.map(({ facility, distance }) => {
               const selected = selectedFacilityId === facility.id;
               return (
                 <Card key={facility.id} className={selected ? 'border-accent ring-2 ring-accent/20' : ''}>
@@ -135,11 +132,6 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
                 </Card>
               );
             })}
-            {results.length > 2 && (
-              <Button type="button" variant="secondary" onClick={() => setShowAll((value) => !value)}>
-                {showAll ? 'Show fewer nearby facilities' : `View ${results.length - 2} more nearby facilities`}
-              </Button>
-            )}
           </div>
         )}
       </div>

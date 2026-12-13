@@ -85,8 +85,6 @@ export function HomePage() {
                   alt=""
                   aria-hidden="true"
                   loading="lazy"
-                  variant="petal"
-                  tone="auxiliary"
                   className="max-w-[90%]"
                   containerClassName="hidden w-36 shrink-0 sm:block"
                 />
@@ -143,8 +141,6 @@ function ErrorPage({ title, description, primaryLabel, onPrimary, secondaryLabel
           src={errorsIllustration}
           alt=""
           aria-hidden="true"
-          variant="petal"
-          tone="accent"
           className="max-w-[85%]"
           containerClassName="mx-auto w-full max-w-md"
         />

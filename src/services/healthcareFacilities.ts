@@ -32,7 +32,7 @@ const categoryLabels: Record<string, string> = {
   healthcare_dentist: 'Dental clinic',
 };
 
-const fallbackOverpassUrls = ['https://overpass.kumi.systems/api/interpreter'];
+const fallbackOverpassUrls = ['https://overpass-api.de/api/interpreter'];
 const requestTimeoutMs = 8000;
 const cacheDurationMs = 5 * 60 * 1000;
 const facilitiesCache = new Map<string, { facilities: ExternalFacility[]; expiresAt: number }>();
