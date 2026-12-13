@@ -1,6 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Building2, HeartPulse, Zap } from 'lucide-react';
-import { Blob } from '@/components/ui/Blob';
 import { Logo } from '@/components/ui/Logo';
 import { PageIllustration } from '@/components/ui/PageIllustration';
 import { Button } from '@/components/ui/primitives/button';
@@ -40,18 +39,11 @@ export function HomePage() {
                 <Button variant="outline" asChild><Link to="/login">Log In</Link></Button>
               </div>
             </div>
-            <Blob
-              variant="asymmetric"
-              tone="accent"
-              size="100%"
-              className="mx-auto aspect-[3/2] w-full max-w-[36rem]"
-            >
-              <img
-                src={emergencyPhoto}
-                alt="Paramedics bringing a patient into a hospital emergency department"
-                className="h-full w-full object-cover"
-              />
-            </Blob>
+            <img
+              src={emergencyPhoto}
+              alt="Paramedics bringing a patient into a hospital emergency department"
+              className="mx-auto aspect-[3/2] w-full max-w-[36rem] rounded-2xl object-cover"
+            />
           </section>
 
           <section className="border-t border-border/70 py-8" aria-labelledby="care-heading">
