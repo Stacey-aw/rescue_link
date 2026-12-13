@@ -106,6 +106,7 @@ async function fetchFacilities(endpoint: string, query: string, signal?: AbortSi
     const response = await fetch(url, {
       method: 'POST',
       body: new URLSearchParams({ data: query }),
+      headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
     if (!response.ok) {
@@ -113,16 +114,30 @@ async function fetchFacilities(endpoint: string, query: string, signal?: AbortSi
       throw new OverpassRequestError(`Nearby facility service returned HTTP ${response.status}.`, retryable);
     }
 
-    let payload: OverpassResponse;
+    let responseBody: string;
     try {
-      payload = await response.json() as OverpassResponse;
+      responseBody = await response.text();
     } catch {
-      throw new OverpassRequestError('Nearby facility service returned unreadable data.', true);
+      throw new OverpassRequestError(`Nearby facility service ${url.host} returned an unreadable response body.`, true);
     }
-    if (!Array.isArray(payload.elements)) {
-      throw new OverpassRequestError('Nearby facility service returned an unexpected response.', true);
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(responseBody.replace(/^\uFEFF/, '').trim());
+    } catch {
+      const contentType = response.headers.get('content-type') || 'unknown content type';
+      throw new OverpassRequestError(
+        `Nearby facility service ${url.host} returned non-JSON data (${contentType}).`,
+        true,
+      );
     }
-    return facilitiesFrom(payload);
+    if (!payload || typeof payload !== 'object' || !('elements' in payload) || !Array.isArray(payload.elements)) {
+      throw new OverpassRequestError(`Nearby facility service ${url.host} returned an unexpected response.`, true);
+    }
+    const elements = payload.elements.filter(
+      (element): element is OverpassElement => !!element && typeof element === 'object' && !Array.isArray(element),
+    );
+    return facilitiesFrom({ elements });
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error instanceof OverpassRequestError) throw error;
