@@ -38,6 +38,24 @@
 }
 
 @layer components {
+  .hero-image-edge {
+    --hero-edge-bleed: 1rem;
+    width: calc(100% + var(--hero-edge-bleed));
+    margin-right: calc(0px - var(--hero-edge-bleed));
+  }
+
+  @media (min-width: 768px) {
+    .hero-image-edge {
+      --hero-edge-bleed: 1.5rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .hero-image-edge {
+      --hero-edge-bleed: max(2rem, calc(50vw - 40rem));
+    }
+  }
+
   .bg-grain-lime {
     position: relative;
     isolation: isolate;

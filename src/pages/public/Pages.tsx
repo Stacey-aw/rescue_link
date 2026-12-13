@@ -42,7 +42,7 @@ export function HomePage() {
             <img
               src={emergencyPhoto}
               alt="Paramedics bringing a patient into a hospital emergency department"
-              className="mx-auto aspect-[3/2] w-full max-w-[36rem] rounded-2xl object-cover"
+              className="hero-image-edge block aspect-[3/2] rounded-l-2xl object-cover"
             />
           </section>
 
