@@ -41,6 +41,7 @@
   .hero-image-edge {
     --hero-edge-bleed: 1rem;
     width: calc(100% + var(--hero-edge-bleed));
+    max-width: none;
     margin-right: calc(0px - var(--hero-edge-bleed));
   }
 
