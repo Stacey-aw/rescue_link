@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, Check, ChevronLeft, ChevronRight, HeartPulse, MapPin, Stethoscope } from 'lucide-react';
+import { Building2, Check, ChevronLeft, ChevronRight, HeartPulse, MapPin, Smartphone, Stethoscope } from 'lucide-react';
 import PhoneInput from 'react-phone-number-input';
 import 'react-phone-number-input/style.css';
 import { isValidPhoneNumber } from 'react-phone-number-input';
@@ -19,13 +19,13 @@ import { useAuth } from '@/context/AuthContext';
 import { matchHospitals } from '@/services/hospitalMatching';
 import { startDispatch } from '@/services/dispatchFirestore';
 import { useDispatchHospitals } from '@/hooks/useDispatchData';
-import { DispatchDataState } from '@/components/dispatch/DispatchDataState';
 import { triageCategories } from '@/data/dispatchConstants';
 import type { EmergencyCase, ExternalFacility, HospitalMatch, PatientVitals } from '@/types';
 import { CLINICAL_WARNING_SOURCE, validateVitals } from '@/services/vitals';
 import { formatDistance, formatDuration, getDrivingRoute, type RoadRoute } from '@/services/roadRouting';
 import { extractVitals } from '@/services/vitals';
 import { VoiceVitalsRecorder } from '@/components/dispatch/VoiceVitalsRecorder';
+import { PaymentForm } from '@/components/dispatch/PaymentForm';
 
 const LocationMap = lazy(() => import('@/components/dispatch/LocationMap').then((module) => ({ default: module.LocationMap })));
 
@@ -34,7 +34,8 @@ const workflowSteps = [
   { id: 2, label: 'Priority', icon: Stethoscope },
   { id: 3, label: 'Location', icon: MapPin },
   { id: 4, label: 'Hospital', icon: Building2 },
-  { id: 5, label: 'Start trip', icon: Check },
+  { id: 5, label: 'Payment', icon: Smartphone },
+  { id: 6, label: 'Start trip', icon: Check },
 ];
 
 function parseBloodPressure(input: string) {
@@ -115,6 +116,8 @@ export function NewEmergencyCasePage() {
     if (step === 3) return !!location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude);
     if (step === 4) return selectedExternalFacility !== null
       || (!hospitals.loading && !hospitals.error && !!selectedMatch?.is_suitable);
+    if (step === 5) return !!selectedDestination && (selectedExternalFacility !== null
+      || (!hospitals.loading && !hospitals.error && !!selectedMatch?.is_suitable));
     return !!selectedDestination && (selectedExternalFacility !== null
       || (!hospitals.loading && !hospitals.error && !!selectedMatch?.is_suitable));
   };
@@ -160,7 +163,7 @@ export function NewEmergencyCasePage() {
   };
 
   useEffect(() => {
-    if (step !== 5 || !selectedDestination || !location) return;
+    if (step !== 6 || !selectedDestination || !location) return;
     let active = true;
     setRoadRoute(null); setRouteError(''); setRouteLoading(true);
     void getDrivingRoute(location, { latitude: selectedDestination.latitude, longitude: selectedDestination.longitude })
@@ -185,6 +188,7 @@ export function NewEmergencyCasePage() {
         caller_phone: callInfo.unknown_caller ? undefined : callInfo.caller_phone || undefined,
         next_of_kin_name: nextOfKin.name.trim() || undefined,
         next_of_kin_phone: nextOfKin.phone || undefined,
+        payment_client_ref: dispatchRequestId.current,
         emergency_description: callInfo.emergency_description.trim(),
         number_of_patients: Number(callInfo.number_of_patients) || 1,
         additional_notes: callInfo.additional_notes || undefined,
@@ -234,7 +238,7 @@ export function NewEmergencyCasePage() {
       />
 
       <nav aria-label="Emergency workflow progress" className="mb-5 rounded-xl border border-navy-50 bg-white p-3 shadow-card">
-        <ol className="grid grid-cols-5 gap-1">
+        <ol className="grid grid-cols-6 gap-1">
           {workflowSteps.map(({ id, label, icon: Icon }) => {
             const completed = step > id;
             const current = step === id;
@@ -423,7 +427,21 @@ export function NewEmergencyCasePage() {
             </section>
           )}
 
-          {step === 5 && selectedDestination && location && (
+          {step >= 5 && selectedDestination && (
+            <section className="space-y-4" aria-labelledby="payment-step-title" hidden={step !== 5}>
+              <div>
+                <h2 id="payment-step-title" className="text-lg font-semibold text-navy-950">Optional M-Pesa payment</h2>
+                <p className="mt-1 text-sm text-navy-500">Send an STK Push to the payer. You can start the trip without completing payment.</p>
+              </div>
+              <PaymentForm
+                clientRef={dispatchRequestId.current}
+                defaultPhone={nextOfKin.phone}
+                onSkip={() => setStep(6)}
+              />
+            </section>
+          )}
+
+          {step === 6 && selectedDestination && location && (
             <section className="space-y-5" aria-labelledby="start-trip-title">
               <div>
                 <h2 id="start-trip-title" className="text-lg font-semibold text-navy-950">Confirm and start trip</h2>
@@ -487,11 +505,11 @@ export function NewEmergencyCasePage() {
               <Button onClick={() => setStep(step + 1)} disabled={!canProceed()}>
                 Continue<ChevronRight size={16} />
               </Button>
-            ) : (
+            ) : step === 6 ? (
               <Button onClick={() => void startTrip()} disabled={!canProceed() || isSaving}>
                 <Check size={16} />{isSaving ? 'Starting…' : 'Start trip'}
               </Button>
-            )}
+            ) : null}
           </div>
         </CardBody>
       </Card>

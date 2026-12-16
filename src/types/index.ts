@@ -99,6 +99,7 @@ export interface EmergencyCase {
   caller_phone?: string;
   next_of_kin_name?: string;
   next_of_kin_phone?: string;
+  payment_client_ref?: string;
   emergency_description: string;
   number_of_patients: number;
   additional_notes?: string;

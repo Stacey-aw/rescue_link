@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Building2, Loader2, MapPin, Search } from 'lucide-react';
+import { AlertTriangle, Building2, Copy, Loader2, MapPin, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody } from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/primitives/skeleton';
 import { LocationMap, type FacilityMapMarker, type PatientLocation } from '@/components/dispatch/LocationMap';
-import { discoverHealthcareFacilities } from '@/services/healthcareFacilities';
+import { discoverHealthcareFacilities, NearbyFacilitySearchError } from '@/services/healthcareFacilities';
 import { haversineDistance } from '@/services/hospitalMatching';
 import type { ExternalFacility, Hospital } from '@/types';
 
@@ -29,11 +29,15 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [errorDetails, setErrorDetails] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError('');
+    setErrorDetails('');
+    setCopyStatus('');
     const debounce = window.setTimeout(() => {
       setFacilities([]);
       void discoverHealthcareFacilities(location.latitude, location.longitude, radius, controller.signal, refresh > 0)
@@ -41,6 +45,9 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
         .catch((cause: unknown) => {
           if (controller.signal.aborted) return;
           setError(cause instanceof Error ? cause.message : 'Nearby facilities could not be loaded.');
+          setErrorDetails(cause instanceof NearbyFacilitySearchError
+            ? cause.diagnostics
+            : cause instanceof Error ? cause.message : 'Unknown nearby facility search error.');
         })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 400);
@@ -66,6 +73,16 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
     category: facility.category,
     detail: 'Not a Rescue Link Health Partner',
   }));
+  const copyErrorDetails = async () => {
+    setCopyStatus('');
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.');
+      await navigator.clipboard.writeText(errorDetails || error);
+      setCopyStatus('Error details copied.');
+    } catch (cause) {
+      setCopyStatus(cause instanceof Error ? `Copy failed: ${cause.message}` : 'Copy failed. Select and copy the details above.');
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -96,7 +113,20 @@ export function NearbyFacilitiesPanel({ location, hospitals, selectedFacilityId,
           {!loading && !error && <span className="text-xs text-navy-500">{results.length} found</span>}
         </div>
         {error ? (
-          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="alert">{error}</p>
+          <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="alert">
+            <p>{error}</p>
+            {errorDetails && (
+              <>
+                <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-white/70 p-2 text-xs">{errorDetails}</pre>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button type="button" size="sm" variant="secondary" onClick={() => void copyErrorDetails()}>
+                    <Copy size={14} /> Copy error details
+                  </Button>
+                  {copyStatus && <span role="status">{copyStatus}</span>}
+                </div>
+              </>
+            )}
+          </div>
         ) : loading ? (
           <div className="space-y-3" role="status" aria-label="Searching nearby facilities">
             {Array.from({ length: 2 }, (_, index) => (

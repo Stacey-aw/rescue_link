@@ -38,10 +38,59 @@ const cacheDurationMs = 5 * 60 * 1000;
 const facilitiesCache = new Map<string, { facilities: ExternalFacility[]; expiresAt: number }>();
 
 class OverpassRequestError extends Error {
-  constructor(message: string, readonly retryable: boolean) {
+  constructor(message: string, readonly retryable: boolean, readonly diagnostic: string) {
     super(message);
     this.name = 'OverpassRequestError';
   }
+}
+
+export class NearbyFacilitySearchError extends Error {
+  constructor(message: string, readonly diagnostics: string) {
+    super(message);
+    this.name = 'NearbyFacilitySearchError';
+  }
+}
+
+function safeProviderMessage(message: string): string | undefined {
+  const safeMessage = message
+    .replace(/(^|[^0-9])[-+]?\d{1,3}\.\d{4,}(?=$|[^0-9])/g, '$1[redacted]')
+    .trim()
+    .slice(0, 500);
+  return safeMessage || undefined;
+}
+
+function providerMessage(body: string): string | undefined {
+  try {
+    const payload: unknown = JSON.parse(body);
+    if (payload && typeof payload === 'object' && 'remark' in payload && typeof payload.remark === 'string') {
+      return safeProviderMessage(payload.remark);
+    }
+  } catch {
+    const htmlError = body.match(/<strong[^>]*>\s*Error\s*<\/strong>\s*:\s*([\s\S]*?)<\/p>/i)?.[1];
+    if (htmlError) {
+      const message = htmlError
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&amp;/gi, '&')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;/gi, "'")
+        .replace(/\s+/g, ' ');
+      return safeProviderMessage(message);
+    }
+  }
+  return undefined;
+}
+
+function responseDiagnostic(url: URL, status: number, contentType: string, body: string): string {
+  const message = providerMessage(body);
+  return [
+    `endpoint=${url.origin}${url.pathname}`,
+    `httpStatus=${status}`,
+    `contentType=${contentType}`,
+    ...(message ? [`providerMessage=${message}`] : []),
+  ].join(' | ');
 }
 
 function categoryFor(tags: Record<string, string>): string {
@@ -90,7 +139,7 @@ async function fetchFacilities(endpoint: string, query: string, signal?: AbortSi
   try {
     url = new URL(endpoint);
   } catch {
-    throw new OverpassRequestError('The nearby facility service URL is invalid.', true);
+    throw new OverpassRequestError('The nearby facility service URL is invalid.', true, 'endpoint URL is invalid');
   }
 
   const controller = new AbortController();
@@ -109,30 +158,52 @@ async function fetchFacilities(endpoint: string, query: string, signal?: AbortSi
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
-    if (!response.ok) {
-      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
-      throw new OverpassRequestError(`Nearby facility service returned HTTP ${response.status}.`, retryable);
-    }
 
     let responseBody: string;
     try {
       responseBody = await response.text();
     } catch {
-      throw new OverpassRequestError(`Nearby facility service ${url.host} returned an unreadable response body.`, true);
+      const diagnostic = `endpoint=${url.origin}${url.pathname} | httpStatus=${response.status} | response body unreadable`;
+      throw new OverpassRequestError(
+        `Nearby facility service ${url.host} returned an unreadable response body.`,
+        true,
+        diagnostic,
+      );
+    }
+    const contentType = response.headers.get('content-type') || 'unknown content type';
+    const diagnostic = responseDiagnostic(url, response.status, contentType, responseBody);
+
+    if (!response.ok) {
+      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+      const message = providerMessage(responseBody);
+      throw new OverpassRequestError(
+        `Nearby facility service ${url.host} returned HTTP ${response.status}${message ? `: ${message}` : '.'}`,
+        retryable,
+        diagnostic,
+      );
     }
 
     let payload: unknown;
     try {
       payload = JSON.parse(responseBody.replace(/^\uFEFF/, '').trim());
     } catch {
-      const contentType = response.headers.get('content-type') || 'unknown content type';
+      const message = providerMessage(responseBody);
       throw new OverpassRequestError(
-        `Nearby facility service ${url.host} returned non-JSON data (${contentType}).`,
+        `Nearby facility service ${url.host} returned non-JSON data (${contentType})${message ? `: ${message}` : '.'}`,
         true,
+        diagnostic,
       );
     }
+    const message = providerMessage(responseBody);
+    if (message) {
+      throw new OverpassRequestError(`Nearby facility service ${url.host} reported an error: ${message}`, true, diagnostic);
+    }
     if (!payload || typeof payload !== 'object' || !('elements' in payload) || !Array.isArray(payload.elements)) {
-      throw new OverpassRequestError(`Nearby facility service ${url.host} returned an unexpected response.`, true);
+      throw new OverpassRequestError(
+        `Nearby facility service ${url.host} returned an unexpected response.`,
+        true,
+        diagnostic,
+      );
     }
     const elements = payload.elements.filter(
       (element): element is OverpassElement => !!element && typeof element === 'object' && !Array.isArray(element),
@@ -141,9 +212,11 @@ async function fetchFacilities(endpoint: string, query: string, signal?: AbortSi
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error instanceof OverpassRequestError) throw error;
+    const detail = error instanceof Error ? error.message : 'unknown network error';
     throw new OverpassRequestError(
-      timedOut ? 'Nearby facility search timed out.' : 'Nearby facility service could not be reached.',
+      timedOut ? 'Nearby facility search timed out.' : `Nearby facility service could not be reached: ${detail}`,
       true,
+      `endpoint=${url.origin}${url.pathname} | ${timedOut ? 'request timed out' : `networkError=${detail}`}`,
     );
   } finally {
     clearTimeout(timeout);
@@ -174,6 +247,7 @@ export async function discoverHealthcareFacilities(
   const query = `[out:json][timeout:8];(nwr${around}["amenity"~"^(hospital|clinic|doctors|pharmacy|dentist)$"];nwr${around}["healthcare"~"^(hospital|clinic|doctor|pharmacy|centre|center|dentist|health_centre|health_center)$"];);out center tags;`;
   const { overpassUrl } = await getMapProviderConfig();
   const endpoints = [...new Set([overpassUrl, ...fallbackOverpassUrls])];
+  const diagnostics: string[] = [];
   let lastError: Error | undefined;
   for (const endpoint of endpoints) {
     try {
@@ -188,7 +262,15 @@ export async function discoverHealthcareFacilities(
       if (signal?.aborted) throw error;
       if (error instanceof OverpassRequestError && !error.retryable) throw error;
       lastError = error instanceof Error ? error : new Error('Unknown nearby facility search failure.');
+      diagnostics.push(error instanceof OverpassRequestError
+        ? error.diagnostic
+        : `endpoint=${endpoint} | error=${lastError.message}`);
     }
   }
-  throw new Error(`Nearby facility search is temporarily unavailable. ${lastError?.message || 'Try again shortly.'}`);
+  const diagnosticText = diagnostics.join('\n');
+  console.error('[nearby-facilities] all Overpass providers failed:\n' + diagnosticText);
+  throw new NearbyFacilitySearchError(
+    `Nearby facility search is temporarily unavailable. ${lastError?.message || 'Try again shortly.'}`,
+    diagnosticText || 'No Overpass provider returned a usable response.',
+  );
 }
