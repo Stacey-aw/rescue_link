@@ -5,21 +5,22 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/primitives/
 import { Badge } from '@/components/ui/primitives/badge';
 import { Button } from '@/components/ui/primitives/button';
 import { Input } from '@/components/ui/primitives/input';
-import { normalizeMpesaPhone, startStkPush, getPayment, type PaymentRecord, type PaymentStatus } from '@/services/payments';
+import { normalizeMpesaPhone, startStkPush, getPaymentStatus, type PaymentRecord, type PaymentStatus } from '@/services/payments';
+import { updateDispatchCase } from '@/services/dispatchFirestore';
 
-const WAIT_TIMEOUT_MS = 120_000;
-const POLL_INTERVAL_MS = 4_000;
+const WAIT_TIMEOUT_MS = 90_000;
+const POLL_INTERVAL_MS = 3_000;
 
 interface PaymentFormProps {
-  clientRef?: string;
   emergencyId?: string;
   defaultPhone?: string;
   onSkip?: () => void;
   onPaymentUpdate?: (payment: PaymentRecord) => void;
+  onAmountChange?: (amount: number | undefined) => void;
 }
 
 function paymentMessage(status: PaymentStatus, resultCode: string | null, resultDesc: string | null = null): string {
-  if (status === 'success') return 'Payment received successfully.';
+  if (status === 'paid') return 'Payment received successfully.';
   if (status === 'cancelled') return 'The payment was cancelled on the phone.';
   if (status === 'timeout') return 'The M-Pesa prompt timed out. Try again when ready.';
   if (resultCode === '2001' || /pin/i.test(resultDesc || '')) return 'M-Pesa could not verify the PIN. Check it and try again.';
@@ -28,17 +29,17 @@ function paymentMessage(status: PaymentStatus, resultCode: string | null, result
 }
 
 function statusVariant(status: PaymentStatus) {
-  if (status === 'success') return 'default';
+  if (status === 'paid') return 'default';
   if (status === 'pending') return 'secondary';
   return 'destructive';
 }
 
 export function PaymentForm({
-  clientRef,
   emergencyId,
   defaultPhone = '',
   onSkip,
   onPaymentUpdate,
+  onAmountChange,
 }: PaymentFormProps) {
   const [firstName, setFirstName] = useState('');
   const [secondName, setSecondName] = useState('');
@@ -70,7 +71,7 @@ export function PaymentForm({
   const amountError = (amountTouched || Boolean(amount)) && !amountValid
     ? 'Enter a whole-number amount of at least KES 1.'
     : '';
-  const formValid = Boolean(firstName.trim() && normalizedPhone && amountValid && (emergencyId || clientRef));
+  const formValid = Boolean(firstName.trim() && normalizedPhone && amountValid);
 
   useEffect(() => {
     if (!trackingId || waitingExpired) return undefined;
@@ -85,16 +86,22 @@ export function PaymentForm({
       }
       polling = true;
       try {
-        const next = await getPayment(trackingId);
+        const next = await getPaymentStatus(trackingId);
         if (!active) return;
         setPayment(next);
         paymentUpdateCallback.current?.(next);
         setPollError('');
         if (next.status !== 'pending') {
           setTrackingId('');
+          if (next.status === 'paid') {
+            const confirmed = { ...next, amount: next.amount ?? Number(amount), payerFirstName: firstName, payerSecondName: secondName || undefined, phone: next.phone || normalizedPhone, paidAt: next.paidAt || new Date().toISOString() };
+            setPayment(confirmed);
+            paymentUpdateCallback.current?.(confirmed);
+            if (emergencyId) void updateDispatchCase(emergencyId, { payment: { ...confirmed, paid: true } } as any).catch(() => toast.error('Payment confirmed, but could not be saved to the emergency record.'));
+          }
           if (lastNotifiedStatus.current !== next.status) {
             lastNotifiedStatus.current = next.status;
-            if (next.status === 'success') toast.success(paymentMessage(next.status, next.resultCode, next.resultDesc));
+            if (next.status === 'paid') toast.success(paymentMessage(next.status, next.resultCode, next.resultDesc));
             else toast.error(paymentMessage(next.status, next.resultCode, next.resultDesc));
           }
         }
@@ -110,7 +117,7 @@ export function PaymentForm({
       active = false;
       window.clearInterval(interval);
     };
-  }, [trackingId, waitingExpired]);
+  }, [trackingId, waitingExpired, amount, firstName, secondName, normalizedPhone, emergencyId]);
 
   const submit = async () => {
     if (!formValid || !normalizedPhone || isSubmitting) return;
@@ -124,28 +131,18 @@ export function PaymentForm({
         amount: parsedAmount,
         firstName: firstName.trim(),
         secondName: secondName.trim() || undefined,
-        emergencyId,
-        clientRef,
       });
       pollStartedAt.current = Date.now();
       setPayment({
-        id: result.id,
-        emergencyId: emergencyId || null,
-        clientRef: clientRef || null,
+        checkoutRequestId: result.checkoutRequestId,
+        merchantRequestId: result.merchantRequestId,
         phone: normalizedPhone,
         amount: parsedAmount,
         payerFirstName: firstName.trim(),
         payerSecondName: secondName.trim() || null,
-        status: result.status,
-        mpesaReceipt: null,
-        transactionDate: null,
-        resultCode: null,
-        resultDesc: null,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        reconciliationError: null,
+        status: 'pending',
       });
-      setTrackingId(result.id);
+      setTrackingId(result.checkoutRequestId);
       toast.info('Check your phone and enter your M-Pesa PIN.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'The payment prompt could not be sent.');
@@ -170,18 +167,18 @@ export function PaymentForm({
   if (payment && payment.status !== 'pending') {
     return (
       <div className="space-y-4">
-        <Alert className={payment.status === 'success' ? 'border-success/30 bg-success-surface' : 'border-warning/30 bg-warning-surface'}>
+        <Alert className={payment.status === 'paid' ? 'border-success/30 bg-success-surface' : 'border-warning/30 bg-warning-surface'}>
           <Smartphone aria-hidden="true" />
           <AlertTitle>{paymentMessage(payment.status, payment.resultCode, payment.resultDesc)}</AlertTitle>
           <AlertDescription>
-            {payment.status === 'success' && payment.mpesaReceipt
-              ? `M-Pesa receipt: ${payment.mpesaReceipt}`
-              : payment.status === 'success'
+            {payment.status === 'paid' && payment.receiptNumber
+              ? `M-Pesa receipt: ${payment.receiptNumber}`
+              : payment.status === 'paid'
                 ? 'Your payment has been confirmed.'
                 : payment.resultDesc || 'No money was confirmed as received.'}
           </AlertDescription>
         </Alert>
-        <Badge variant={statusVariant(payment.status)}>{payment.status === 'success' ? 'Paid' : payment.status}</Badge>
+        <Badge variant={statusVariant(payment.status)}>{payment.status === 'paid' ? 'Paid' : payment.status}</Badge>
         <div className="flex flex-wrap gap-2">
           <Button type="button" onClick={tryAgain} className="bg-accent text-accent-foreground hover:bg-accent-hover">
             Try again
@@ -199,27 +196,22 @@ export function PaymentForm({
           <Smartphone aria-hidden="true" />
           <AlertTitle>Check your phone and enter your M-Pesa PIN</AlertTitle>
           <AlertDescription>
-            We are checking the payment status. You can start the trip without waiting; the payment will still be tracked.
+            We are checking the payment status.
           </AlertDescription>
         </Alert>
         <Badge variant="secondary">Payment pending</Badge>
         {pollError && <p className="text-sm text-destructive" role="status">{pollError}</p>}
-        {payment.reconciliationError && <p className="text-sm text-muted-foreground" role="status">{payment.reconciliationError}</p>}
         {waitingExpired ? (
           <Alert className="border-warning/30 bg-warning-surface">
             <AlertTitle>No M-Pesa response yet</AlertTitle>
-            <AlertDescription>
-              The request may still complete. Check again or skip for now; it will remain visible on Active Dispatches.
-            </AlertDescription>
+            <AlertDescription>The request may still complete.</AlertDescription>
           </Alert>
         ) : (
           <p className="text-sm text-muted-foreground">Waiting for M-Pesa to confirm the transaction…</p>
         )}
         <div className="flex flex-wrap gap-2">
           {waitingExpired ? (
-            <Button type="button" onClick={() => { pollStartedAt.current = Date.now(); setWaitingExpired(false); setTrackingId(payment.id); }}>
-              Check again
-            </Button>
+              <Button type="button" onClick={tryAgain}>Try again</Button>
           ) : (
             <Button type="button" variant="outline" onClick={stopChecking}>Stop checking</Button>
           )}
@@ -269,7 +261,7 @@ export function PaymentForm({
             inputMode="numeric"
             pattern="[0-9]*"
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
+            onChange={(event) => { setAmount(event.target.value); onAmountChange?.(/^\d+$/.test(event.target.value) && Number(event.target.value) >= 1 ? Number(event.target.value) : undefined); }}
             onBlur={() => setAmountTouched(true)}
             aria-invalid={Boolean(amountError)}
             placeholder="Enter amount"

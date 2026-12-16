@@ -100,6 +100,7 @@ export interface EmergencyCase {
   next_of_kin_name?: string;
   next_of_kin_phone?: string;
   payment_client_ref?: string;
+  payment?: { paid: boolean; amount?: number; payerFirstName?: string; payerSecondName?: string; phone?: string; paidAt?: import('firebase/firestore').Timestamp | string | number; receiptNumber?: string };
   emergency_description: string;
   number_of_patients: number;
   additional_notes?: string;

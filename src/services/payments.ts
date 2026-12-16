@@ -1,5 +1,5 @@
 export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'timeout';
-export interface PaymentRecord { status: PaymentStatus; amount?: number; receiptNumber?: string; paidAt?: string; phone?: string; resultCode?: string; resultDesc?: string; checkoutRequestId?: string; merchantRequestId?: string; payerFirstName?: string; payerSecondName?: string; }
+export interface PaymentRecord { status: PaymentStatus; amount?: number; receiptNumber?: string; paidAt?: string; phone?: string; resultCode?: string | null; resultDesc?: string | null; checkoutRequestId?: string; merchantRequestId?: string; payerFirstName?: string; payerSecondName?: string | null; }
 interface StkPushInput { phone:string; amount:number; firstName:string; secondName?:string; }
 interface StkPushResponse { checkoutRequestId:string; merchantRequestId?:string; }
 function apiBaseUrl(){const url=import.meta.env.VITE_API_URL;if(!url)throw new Error('Payment service is not set up yet');return url.replace(/\/+$/,'');}

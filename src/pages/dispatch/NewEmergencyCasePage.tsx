@@ -26,6 +26,7 @@ import { formatDistance, formatDuration, getDrivingRoute, type RoadRoute } from 
 import { extractVitals } from '@/services/vitals';
 import { VoiceVitalsRecorder } from '@/components/dispatch/VoiceVitalsRecorder';
 import { PaymentForm } from '@/components/dispatch/PaymentForm';
+import type { PaymentRecord } from '@/services/payments';
 
 const LocationMap = lazy(() => import('@/components/dispatch/LocationMap').then((module) => ({ default: module.LocationMap })));
 
@@ -84,6 +85,8 @@ export function NewEmergencyCasePage() {
   const [routeLoading, setRouteLoading] = useState(false);
   const [warningsConfirmedFor, setWarningsConfirmedFor] = useState('');
   const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [confirmedPayment, setConfirmedPayment] = useState<PaymentRecord | null>(null);
+  const [enteredPaymentAmount, setEnteredPaymentAmount] = useState<number>();
 
   const hospitals = useDispatchHospitals();
   const availableServiceNames = useMemo(() => Array.from(new Set(
@@ -189,6 +192,15 @@ export function NewEmergencyCasePage() {
         next_of_kin_name: nextOfKin.name.trim() || undefined,
         next_of_kin_phone: nextOfKin.phone || undefined,
         payment_client_ref: dispatchRequestId.current,
+        payment: confirmedPayment?.status === 'paid' ? {
+          paid: true,
+          amount: confirmedPayment.amount ?? enteredPaymentAmount,
+          payerFirstName: confirmedPayment.payerFirstName,
+          payerSecondName: confirmedPayment.payerSecondName || undefined,
+          phone: confirmedPayment.phone || undefined,
+          paidAt: confirmedPayment.paidAt || now,
+          receiptNumber: confirmedPayment.receiptNumber,
+        } : { paid: false },
         emergency_description: callInfo.emergency_description.trim(),
         number_of_patients: Number(callInfo.number_of_patients) || 1,
         additional_notes: callInfo.additional_notes || undefined,
@@ -434,8 +446,9 @@ export function NewEmergencyCasePage() {
                 <p className="mt-1 text-sm text-navy-500">Send an STK Push to the payer. You can start the trip without completing payment.</p>
               </div>
               <PaymentForm
-                clientRef={dispatchRequestId.current}
                 defaultPhone={nextOfKin.phone}
+                onPaymentUpdate={setConfirmedPayment}
+                onAmountChange={setEnteredPaymentAmount}
                 onSkip={() => setStep(6)}
               />
             </section>

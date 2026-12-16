@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, Eye, Clock, Siren } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -13,87 +13,39 @@ import { triageCategories } from '@/data/dispatchConstants';
 import { useDispatchCases, useDispatchHospitals } from '@/hooks/useDispatchData';
 import { DispatchDataState } from '@/components/dispatch/DispatchDataState';
 import { PaymentForm } from '@/components/dispatch/PaymentForm';
-import { getEmergencyPayments, type PaymentRecord } from '@/services/payments';
 import type { EmergencyCase } from '@/types';
+import { updateDispatchCase } from '@/services/dispatchFirestore';
 
 function DispatchPaymentBlock({ emergencyCase }: { emergencyCase: EmergencyCase }) {
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
-  const fetching = useRef(false);
-
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      if (fetching.current) return;
-      fetching.current = true;
-      try {
-        const nextPayments = await getEmergencyPayments(emergencyCase.id);
-        if (active) {
-          setPayments(nextPayments);
-          setError('');
-        }
-      } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : 'Payment details could not be loaded.');
-      } finally {
-        fetching.current = false;
-        if (active) setLoading(false);
-      }
-    };
-    void refresh();
-    const interval = window.setInterval(() => void refresh(), 5_000);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, [emergencyCase.id]);
-
-  const successful = payments.filter((payment) => payment.status === 'success');
-  const latest = successful[0] || payments.find((payment) => payment.status === 'pending') || payments[0];
-  const isPaid = successful.length > 0;
-  const isPending = !isPaid && payments.some((payment) => payment.status === 'pending');
-  const badgeLabel = isPaid ? 'Paid' : isPending ? 'Pending' : 'Unpaid';
+  const payment = emergencyCase.payment;
+  const isPaid = payment?.paid === true;
   const badgeStyle = isPaid
     ? 'bg-success-surface text-success'
-    : isPending
-      ? 'bg-warning-surface text-warning'
-      : 'bg-secondary text-muted-foreground';
-  const payerName = latest
-    ? [latest.payerFirstName, latest.payerSecondName].filter(Boolean).join(' ')
-    : '';
-
-  const applyPaymentUpdate = (updated: PaymentRecord) => {
-    setPayments((current) => [updated, ...current.filter((payment) => payment.id !== updated.id)]);
-  };
+    : 'bg-secondary text-muted-foreground';
+  const paidAt = payment?.paidAt && typeof payment.paidAt === 'object' && 'toDate' in payment.paidAt
+    ? payment.paidAt.toDate()
+    : payment?.paidAt ? new Date(payment.paidAt as string | number) : null;
 
   return (
     <div className="min-w-[190px] space-y-2" onClick={(event) => event.stopPropagation()}>
-      {loading ? (
-        <div className="space-y-2" aria-label="Loading payment details">
-          <Skeleton className="h-6 w-20" />
-          <Skeleton className="h-4 w-32" />
-        </div>
-      ) : (
         <>
-          <ShadcnBadge variant="outline" className={`border-transparent ${badgeStyle}`}>{badgeLabel}</ShadcnBadge>
-          {latest && (
+          <ShadcnBadge variant="outline" className={`border-transparent ${badgeStyle}`}>{isPaid ? 'Paid' : 'Unpaid'}</ShadcnBadge>
+          {payment && (
             <div className="space-y-0.5 text-xs text-navy-600">
-              {Number.isFinite(latest.amount) && <p>KES {latest.amount.toLocaleString()}</p>}
-              {payerName && <p>{payerName}</p>}
-              {latest.phone && <p>{latest.phone}</p>}
-              {isPaid && latest.mpesaReceipt && <p className="font-medium">Receipt: {latest.mpesaReceipt}</p>}
+              {payment.amount != null && <p>KES {payment.amount.toLocaleString()}</p>}
+              {[payment.payerFirstName, payment.payerSecondName].filter(Boolean).join(' ') && <p>{[payment.payerFirstName, payment.payerSecondName].filter(Boolean).join(' ')}</p>}
+              {payment.phone && <p>{payment.phone}</p>}
+              {payment.receiptNumber && <p className="font-medium">Receipt: {payment.receiptNumber}</p>}
+              {paidAt && !Number.isNaN(paidAt.getTime()) && <p>{paidAt.toLocaleString()}</p>}
             </div>
           )}
-          {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-          {!isPaid && !isPending && (
+          {!isPaid && (
             <ShadcnButton type="button" size="sm" onClick={() => setDialogOpen(true)}>
               Complete payment
             </ShadcnButton>
           )}
-          {isPending && <p className="text-xs text-warning" role="status">Waiting for M-Pesa confirmation.</p>}
         </>
-      )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[calc(100vh-3rem)] overflow-y-auto sm:max-w-xl">
@@ -104,9 +56,8 @@ function DispatchPaymentBlock({ emergencyCase }: { emergencyCase: EmergencyCase 
           <PaymentForm
             key={emergencyCase.id}
             emergencyId={emergencyCase.id}
-            clientRef={emergencyCase.payment_client_ref}
             defaultPhone={emergencyCase.next_of_kin_phone}
-            onPaymentUpdate={applyPaymentUpdate}
+            onPaymentUpdate={(result) => { if (result.status === 'paid') void updateDispatchCase(emergencyCase.id, { payment: { paid: true, amount: result.amount, payerFirstName: result.payerFirstName, payerSecondName: result.payerSecondName, phone: result.phone, paidAt: result.paidAt || new Date().toISOString(), receiptNumber: result.receiptNumber } } as Partial<EmergencyCase>); }}
           />
         </DialogContent>
       </Dialog>
